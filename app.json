@@ -1,0 +1,45 @@
+{
+  "pages": [
+    "pages/hangboard/hangboard",
+    "pages/calendar/calendar",
+    "pages/profile/profile",
+    "pages/profile-edit/profile-edit"
+  ],
+
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#121519",
+    "navigationBarTitleText": "攀岩之神",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#F4F2EE"
+  },
+  "tabBar": {
+    "color": "#8E949E",
+    "selectedColor": "#D4522A",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/hangboard/hangboard",
+        "text": "指力训练",
+        "iconPath": "images/tabs/hangboard.png",
+        "selectedIconPath": "images/tabs/hangboard-active.png"
+      },
+      {
+        "pagePath": "pages/calendar/calendar",
+        "text": "攀岩日历",
+        "iconPath": "images/tabs/calendar.png",
+        "selectedIconPath": "images/tabs/calendar-active.png"
+      },
+      {
+        "pagePath": "pages/profile/profile",
+        "text": "我的档案",
+        "iconPath": "images/tabs/profile.png",
+        "selectedIconPath": "images/tabs/profile-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

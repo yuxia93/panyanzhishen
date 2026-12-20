@@ -1,0 +1,95 @@
+<view class="page-wrap">
+  <!-- 岩友名片主卡 -->
+  <view class="card-dark passport-card">
+    <view class="passport-top">
+      <image class="avatar" src="{{profile.avatarUrl}}" mode="aspectFill" />
+      <view class="passport-info">
+        <view class="nickname">{{profile.nickname}}</view>
+        <view class="city-row">
+          <text class="city-tag">{{cityText}}</text>
+        </view>
+      </view>
+      <view class="edit-btn" bindtap="goEdit">编辑资料</view>
+    </view>
+
+    <view class="ability-grid">
+      <view class="ability-box">
+        <view class="ability-val">{{profile.boulderLevel}}</view>
+        <view class="ability-lbl">抱石能力</view>
+      </view>
+      <view class="ability-box">
+        <view class="ability-val">{{profile.leadLevel}}</view>
+        <view class="ability-lbl">先锋能力</view>
+      </view>
+      <view class="ability-box">
+        <view class="ability-val">{{profile.topRopeLevel}}</view>
+        <view class="ability-lbl">顶绳能力</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 身体指标与 Ape Index -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">身体指标与 Ape Index</view>
+      <view class="badge badge-accent">{{apeInfo.label}}</view>
+    </view>
+
+    <view class="body-grid">
+      <view class="body-cell">
+        <view class="body-val">{{profile.height ? profile.height + ' cm' : '--'}}</view>
+        <view class="body-lbl">身高</view>
+      </view>
+      <view class="body-cell">
+        <view class="body-val">{{profile.weight ? profile.weight + ' kg' : '--'}}</view>
+        <view class="body-lbl">体重</view>
+      </view>
+      <view class="body-cell">
+        <view class="body-val">{{profile.wingspan ? profile.wingspan + ' cm' : '--'}}</view>
+        <view class="body-lbl">臂展</view>
+      </view>
+      <view class="body-cell body-cell-ape">
+        <view class="body-val ape-val">{{apeInfo.display}}</view>
+        <view class="body-lbl">Ape Index</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 训练生涯概览 -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">攀岩生涯数据</view>
+      <view class="section-sub">自动同步自日历与指力测验</view>
+    </view>
+
+    <view class="career-grid">
+      <view class="career-item">
+        <view class="career-num">{{career.climbDays}}</view>
+        <view class="career-lbl">打卡天数</view>
+      </view>
+      <view class="career-item">
+        <view class="career-num">{{career.gymCount}}</view>
+        <view class="career-lbl">去过岩馆</view>
+      </view>
+      <view class="career-item">
+        <view class="career-num">{{career.totalRoutes}}</view>
+        <view class="career-lbl">记录线路</view>
+      </view>
+      <view class="career-item">
+        <view class="career-num">{{career.bestHangStr}}</view>
+        <view class="career-lbl">最长悬挂</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 数据备份与管理 -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">本地数据管理</view>
+    </view>
+    <view class="tool-stack">
+      <button class="btn-secondary" bindtap="exportBackup">复制全部数据备份 (JSON)</button>
+      <button class="btn-danger" bindtap="resetAllData">清空本地全部数据</button>
+    </view>
+  </view>
+</view>

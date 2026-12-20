@@ -1,0 +1,106 @@
+.avatar-section {
+  display: flex;
+  justify-content: center;
+  padding: 12rpx 0 28rpx;
+}
+
+.avatar-btn {
+  background-color: transparent;
+  padding: 0;
+  margin: 0;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.avatar-btn::after {
+  border: none;
+}
+
+.edit-avatar {
+  width: 148rpx;
+  height: 148rpx;
+  border-radius: 32rpx;
+  border: 4rpx solid #ECEFF2;
+}
+
+.avatar-tip {
+  font-size: 24rpx;
+  color: #D4522A;
+  font-weight: 600;
+  margin-top: 12rpx;
+}
+
+.form-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #F0F1F3;
+}
+
+.form-line-last {
+  border-bottom: none;
+  padding-bottom: 4rpx;
+}
+
+.form-lbl {
+  width: 180rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #161A20;
+  flex-shrink: 0;
+}
+
+.form-input {
+  flex: 1;
+  text-align: right;
+  font-size: 28rpx;
+  color: #161A20;
+}
+
+.form-picker {
+  flex: 1;
+}
+
+.picker-val {
+  text-align: right;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #161A20;
+}
+
+.picker-placeholder {
+  color: #9CA3AF;
+  font-weight: 400;
+}
+
+.ape-preview {
+  margin-top: 20rpx;
+  background-color: rgba(212, 82, 42, 0.08);
+  border-radius: 18rpx;
+  padding: 22rpx 24rpx;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ape-title {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #161A20;
+}
+
+.ape-sub {
+  font-size: 22rpx;
+  color: #7A828E;
+  margin-top: 4rpx;
+}
+
+.ape-num {
+  font-size: 38rpx;
+  font-weight: 800;
+  color: #D4522A;
+  font-variant-numeric: tabular-nums;
+}

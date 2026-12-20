@@ -1,0 +1,115 @@
+<view class="page-wrap">
+  <!-- 基础身份信息 -->
+  <view class="card">
+    <view class="avatar-section">
+      <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+        <image class="edit-avatar" src="{{form.avatarUrl}}" mode="aspectFill" />
+        <view class="avatar-tip">点击更换头像</view>
+      </button>
+    </view>
+
+    <view class="form-line">
+      <text class="form-lbl">昵称</text>
+      <input
+        class="form-input"
+        type="nickname"
+        value="{{form.nickname}}"
+        bindinput="onNicknameInput"
+        bindblur="onNicknameInput"
+        placeholder="输入昵称或一键获取微信昵称"
+        maxlength="20"
+      />
+    </view>
+
+    <view class="form-line form-line-last">
+      <text class="form-lbl">所在城市</text>
+      <picker mode="region" value="{{form.city}}" bindchange="onCityChange" class="form-picker">
+        <view class="picker-val {{form.city.length > 0 ? '' : 'picker-placeholder'}}">
+          {{form.city.length > 0 ? form.city[0] + ' · ' + form.city[1] : '点击选择所在城市（非必填）'}} ▾
+        </view>
+      </picker>
+    </view>
+  </view>
+
+  <!-- 攀岩能力 -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">攀岩能力等级</view>
+    </view>
+
+    <view class="form-line">
+      <text class="form-lbl">抱石能力</text>
+      <picker mode="selector" range="{{boulderGrades}}" value="{{boulderIdx}}" bindchange="onBoulderChange" class="form-picker">
+        <view class="picker-val">{{form.boulderLevel}} ▾</view>
+      </picker>
+    </view>
+
+    <view class="form-line">
+      <text class="form-lbl">先锋能力</text>
+      <picker mode="selector" range="{{routeGrades}}" value="{{leadIdx}}" bindchange="onLeadChange" class="form-picker">
+        <view class="picker-val">{{form.leadLevel}} ▾</view>
+      </picker>
+    </view>
+
+    <view class="form-line form-line-last">
+      <text class="form-lbl">顶绳能力</text>
+      <picker mode="selector" range="{{routeGrades}}" value="{{topRopeIdx}}" bindchange="onTopRopeChange" class="form-picker">
+        <view class="picker-val">{{form.topRopeLevel}} ▾</view>
+      </picker>
+    </view>
+  </view>
+
+  <!-- 身体指标（非必填，Ape Index 自动计算） -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">身体数据（均非必填）</view>
+      <view class="section-sub">填身高+臂展自动算猿指</view>
+    </view>
+
+    <view class="form-line">
+      <text class="form-lbl">身高 (cm)</text>
+      <input
+        class="form-input"
+        type="digit"
+        value="{{form.height}}"
+        bindinput="onBodyInput"
+        data-field="height"
+        placeholder="选填，例如 175"
+      />
+    </view>
+
+    <view class="form-line">
+      <text class="form-lbl">体重 (kg)</text>
+      <input
+        class="form-input"
+        type="digit"
+        value="{{form.weight}}"
+        bindinput="onBodyInput"
+        data-field="weight"
+        placeholder="选填，例如 65"
+      />
+    </view>
+
+    <view class="form-line">
+      <text class="form-lbl">臂展 (cm)</text>
+      <input
+        class="form-input"
+        type="digit"
+        value="{{form.wingspan}}"
+        bindinput="onBodyInput"
+        data-field="wingspan"
+        placeholder="选填，例如 180"
+      />
+    </view>
+
+    <view class="ape-preview">
+      <view>
+        <view class="ape-title">Ape Index（臂展 − 身高）</view>
+        <view class="ape-sub">{{apeInfo.label}}</view>
+      </view>
+      <view class="ape-num">{{apeInfo.display}}</view>
+    </view>
+  </view>
+
+  <button class="btn-primary" bindtap="saveProfile">保存岩友资料</button>
+</view>

@@ -1,0 +1,145 @@
+page {
+  background-color: #F4F2EE;
+  color: #161A20;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.page-wrap {
+  padding: 24rpx 28rpx 56rpx;
+}
+
+.card {
+  background-color: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 6rpx 20rpx rgba(18, 21, 25, 0.045);
+}
+
+.card-dark {
+  background: linear-gradient(145deg, #161B22 0%, #242C37 100%);
+  color: #FFFFFF;
+  border-radius: 28rpx;
+  padding: 32rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 12rpx 32rpx rgba(18, 21, 25, 0.18);
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.section-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #161A20;
+}
+
+.section-sub {
+  font-size: 24rpx;
+  color: #7A828E;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #E06338 0%, #C9461E 100%);
+  color: #FFFFFF;
+  border-radius: 18rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  height: 88rpx;
+  line-height: 88rpx;
+  text-align: center;
+  border: none;
+  padding: 0 24rpx;
+}
+
+.btn-primary::after,
+.btn-secondary::after,
+.btn-outline::after,
+.btn-danger::after {
+  border: none;
+}
+
+.btn-primary:active {
+  opacity: 0.9;
+}
+
+.btn-secondary {
+  background-color: #ECEFF2;
+  color: #161A20;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  height: 84rpx;
+  line-height: 84rpx;
+  text-align: center;
+  border: none;
+  padding: 0 24rpx;
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: #D4522A;
+  border: 2rpx solid #D4522A;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  height: 84rpx;
+  line-height: 80rpx;
+  text-align: center;
+  padding: 0 24rpx;
+}
+
+.btn-danger {
+  background-color: rgba(220, 38, 38, 0.08);
+  color: #DC2626;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  height: 84rpx;
+  line-height: 84rpx;
+  text-align: center;
+  border: none;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.badge-accent {
+  background-color: rgba(212, 82, 42, 0.12);
+  color: #D4522A;
+}
+
+.badge-cyan {
+  background-color: rgba(14, 165, 233, 0.12);
+  color: #0284C7;
+}
+
+.badge-green {
+  background-color: rgba(22, 163, 74, 0.12);
+  color: #15803D;
+}
+
+.badge-slate {
+  background-color: #ECEFF2;
+  color: #4B5563;
+}
+
+.empty-box {
+  text-align: center;
+  padding: 52rpx 24rpx;
+  color: #8E949E;
+  font-size: 26rpx;
+}

@@ -1,0 +1,230 @@
+<view class="page-wrap">
+  <!-- 收到好友分享计划的导入弹窗 -->
+  <view wx:if="{{incomingPlan}}" class="modal-mask">
+    <view class="modal-card">
+      <view class="modal-badge">好友约攀邀请</view>
+      <view class="modal-title">{{incomingPlan.fromFriend || '岩友'}} 分享了攀岩计划</view>
+      <view class="modal-info">
+        <view class="info-line"><text class="info-k">日期：</text><text class="info-v">{{incomingPlan.date}}</text></view>
+        <view class="info-line"><text class="info-k">岩馆：</text><text class="info-v">{{incomingPlan.gym}}</text></view>
+        <view class="info-line"><text class="info-k">时段：</text><text class="info-v">{{incomingPlan.timeSlot}}</text></view>
+        <view wx:if="{{incomingPlan.goal}}" class="info-line"><text class="info-k">备注：</text><text class="info-v">{{incomingPlan.goal}}</text></view>
+      </view>
+      <view class="modal-actions">
+        <button class="btn-secondary modal-btn" bindtap="dismissIncomingPlan">暂不加入</button>
+        <button class="btn-primary modal-btn" bindtap="acceptIncomingPlan">加入我的计划</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 月历卡片 -->
+  <view class="card">
+    <view class="cal-header">
+      <view class="cal-nav" bindtap="prevMonth">‹</view>
+      <view class="cal-month">{{year}} 年 {{month}} 月</view>
+      <view class="cal-nav" bindtap="nextMonth">›</view>
+      <view class="today-btn" bindtap="jumpToday">今天</view>
+    </view>
+
+    <view class="week-row">
+      <text wx:for="{{weekDays}}" wx:key="*this" class="week-cell">{{item}}</text>
+    </view>
+
+    <view class="days-grid">
+      <view
+        wx:for="{{calendarDays}}"
+        wx:key="dateStr"
+        class="day-cell {{item.isCurrentMonth ? '' : 'day-muted'}} {{item.dateStr === selectedDate ? 'day-selected' : ''}} {{item.isToday ? 'day-today' : ''}}"
+        data-date="{{item.dateStr}}"
+        bindtap="selectDate"
+      >
+        <text class="day-num">{{item.day}}</text>
+        <view class="dot-row">
+          <view wx:if="{{item.hasLog}}" class="dot dot-log"></view>
+          <view wx:if="{{item.hasPlan}}" class="dot dot-plan"></view>
+        </view>
+      </view>
+    </view>
+
+    <view class="legend-row">
+      <view class="legend-item"><view class="dot dot-log"></view><text>已打卡</text></view>
+      <view class="legend-item"><view class="dot dot-plan"></view><text>约攀计划</text></view>
+      <view class="legend-stat">本月打卡 {{monthLogDays}} 天 · {{monthRouteCount}} 条线</view>
+    </view>
+  </view>
+
+  <!-- 当天日期头与操作 -->
+  <view class="day-banner">
+    <view class="day-banner-title">{{selectedDate}}</view>
+    <view class="day-banner-actions">
+      <view class="action-pill action-plan" bindtap="togglePlanForm">+ 写计划</view>
+      <view class="action-pill action-log" bindtap="toggleLogForm">+ 记打卡</view>
+    </view>
+  </view>
+
+  <!-- ================= 新增/编辑计划表单 ================= -->
+  <view wx:if="{{showPlanForm}}" class="card form-card">
+    <view class="section-head">
+      <view class="section-title">制定 {{selectedDate}} 攀岩计划</view>
+      <text class="close-txt" bindtap="togglePlanForm">收起</text>
+    </view>
+
+    <view class="field-group">
+      <text class="field-lbl">计划去的岩馆</text>
+      <input class="text-input" value="{{planForm.gym}}" bindinput="onPlanGymInput" placeholder="输入岩馆名称（如：香蕉攀岩 / 岩时）" />
+      <scroll-view wx:if="{{recentGyms.length > 0}}" scroll-x="true" class="gym-chips" enable-flex="true">
+        <view wx:for="{{recentGyms}}" wx:key="*this" class="gym-chip" data-gym="{{item}}" bindtap="pickPlanGym">{{item}}</view>
+      </scroll-view>
+    </view>
+
+    <view class="field-group">
+      <text class="field-lbl">预计时间段</text>
+      <input class="text-input" value="{{planForm.timeSlot}}" bindinput="onPlanTimeInput" placeholder="例如：19:00 - 21:30" />
+    </view>
+
+    <view class="field-group">
+      <text class="field-lbl">训练目标 / 约攀备注</text>
+      <input class="text-input" value="{{planForm.goal}}" bindinput="onPlanGoalInput" placeholder="例如：主攻蓝线 V4，找搭子拍视频" />
+    </view>
+
+    <button class="btn-primary" bindtap="submitPlan">保存当天计划</button>
+  </view>
+
+  <!-- ================= 新增打卡表单 ================= -->
+  <view wx:if="{{showLogForm}}" class="card form-card">
+    <view class="section-head">
+      <view class="section-title">记录 {{selectedDate}} 攀爬打卡</view>
+      <text class="close-txt" bindtap="toggleLogForm">收起</text>
+    </view>
+
+    <view class="field-group">
+      <text class="field-lbl">打卡岩馆</text>
+      <input class="text-input" value="{{logForm.gym}}" bindinput="onLogGymInput" placeholder="输入今天去的岩馆" />
+      <scroll-view wx:if="{{recentGyms.length > 0}}" scroll-x="true" class="gym-chips" enable-flex="true">
+        <view wx:for="{{recentGyms}}" wx:key="*this" class="gym-chip" data-gym="{{item}}" bindtap="pickLogGym">{{item}}</view>
+      </scroll-view>
+    </view>
+
+    <!-- 添加线路子区块 -->
+    <view class="route-builder">
+      <view class="field-lbl">添加爬过的线路（选择线路颜色与难度）</view>
+
+      <view class="color-palette">
+        <view
+          wx:for="{{holdColors}}"
+          wx:key="name"
+          class="color-swatch {{draftRoute.colorName === item.name ? 'swatch-active' : ''}}"
+          style="background-color: {{item.hex}}; border-color: {{item.border}};"
+          data-idx="{{index}}"
+          bindtap="selectRouteColor"
+        >
+          <text wx:if="{{draftRoute.colorName === item.name}}" style="color: {{item.text}}; font-size: 22rpx;">✓</text>
+        </view>
+      </view>
+
+      <view class="route-inputs">
+        <picker mode="selector" range="{{allGrades}}" value="{{draftGradeIndex}}" bindchange="onDraftGradeChange" class="route-picker">
+          <view class="select-box">{{draftRoute.grade}} ▾</view>
+        </picker>
+        <picker mode="selector" range="{{routeStatuses}}" value="{{draftStatusIndex}}" bindchange="onDraftStatusChange" class="route-picker">
+          <view class="select-box">{{draftRoute.status}} ▾</view>
+        </picker>
+        <view class="add-route-btn" bindtap="addRouteToDraft">+ 添加线路</view>
+      </view>
+
+      <!-- 已添加的线路列表 -->
+      <view wx:if="{{logForm.routes.length > 0}}" class="draft-routes">
+        <view wx:for="{{logForm.routes}}" wx:key="id" class="route-tag-item">
+          <view class="route-color-dot" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
+          <text class="route-tag-text">{{item.colorName}} · {{item.grade}} · {{item.status}}</text>
+          <text class="route-del" data-id="{{item.id}}" bindtap="removeDraftRoute">×</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 图片上传 -->
+    <view class="field-group">
+      <text class="field-lbl">上传线路图 / 打卡照（最多 6 张）</text>
+      <view class="img-grid">
+        <view wx:for="{{logForm.images}}" wx:key="*this" class="img-thumb-wrap">
+          <image class="img-thumb" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewDraftImage" />
+          <view class="img-remove" data-idx="{{index}}" bindtap="removeDraftImage">×</view>
+        </view>
+        <view wx:if="{{logForm.images.length < 6}}" class="img-add-box" bindtap="chooseImages">
+          <text class="img-add-plus">+</text>
+          <text class="img-add-txt">添加图片</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="field-group">
+      <text class="field-lbl">攀爬笔记</text>
+      <textarea class="textarea-input" value="{{logForm.notes}}" bindinput="onLogNotesInput" placeholder="记录今天的体感、Beta 突破或发力心得..." maxlength="240" />
+    </view>
+
+    <button class="btn-primary" bindtap="submitLog">保存本次打卡</button>
+  </view>
+
+  <!-- ================= 当天计划展示 ================= -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">当天攀岩计划</view>
+      <view class="section-sub">{{dayPlans.length}} 条</view>
+    </view>
+
+    <view wx:if="{{dayPlans.length === 0}}" class="empty-inline">当天暂无计划，可点击右上角「+ 写计划」</view>
+
+    <view wx:for="{{dayPlans}}" wx:key="id" class="plan-card-item">
+      <view class="plan-top">
+        <view class="plan-gym">{{item.gym}}</view>
+        <text class="badge badge-cyan">{{item.timeSlot}}</text>
+      </view>
+      <view wx:if="{{item.goal}}" class="plan-goal">{{item.goal}}</view>
+      <view wx:if="{{item.fromFriend}}" class="plan-from">来自好友 {{item.fromFriend}} 的分享</view>
+      <view class="plan-footer">
+        <button class="share-mini-btn" open-type="share" data-plan="{{item}}">分享给微信好友</button>
+        <text class="del-link" data-id="{{item.id}}" bindtap="deletePlan">删除</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 当天打卡记录展示 ================= -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">当天攀爬打卡</view>
+      <view class="section-sub">{{dayLogs.length}} 场</view>
+    </view>
+
+    <view wx:if="{{dayLogs.length === 0}}" class="empty-inline">当天暂无攀爬记录，爬完记得来打卡！</view>
+
+    <view wx:for="{{dayLogs}}" wx:key="id" class="log-entry">
+      <view class="log-entry-head">
+        <view class="log-gym">{{item.gym}}</view>
+        <text class="del-link" data-id="{{item.id}}" bindtap="deleteLog">删除</text>
+      </view>
+
+      <view wx:if="{{item.routes.length > 0}}" class="route-pill-list">
+        <view wx:for="{{item.routes}}" wx:for-item="rt" wx:key="id" class="route-pill">
+          <view class="route-color-dot" style="background-color: {{rt.colorHex}}; border-color: {{rt.colorBorder}};"></view>
+          <text>{{rt.colorName}} {{rt.grade}} · {{rt.status}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{item.images.length > 0}}" class="log-img-grid">
+        <image
+          wx:for="{{item.images}}"
+          wx:for-item="imgUrl"
+          wx:key="*this"
+          class="log-img"
+          src="{{imgUrl}}"
+          mode="aspectFill"
+          data-current="{{imgUrl}}"
+          data-urls="{{item.images}}"
+          bindtap="previewLogImage"
+        />
+      </view>
+
+      <view wx:if="{{item.notes}}" class="log-notes-box">{{item.notes}}</view>
+    </view>
+  </view>
+</view>
