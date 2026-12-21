@@ -1,5 +1,5 @@
 <view class="page-wrap">
-  <!-- 岩友名片主卡 -->
+  <!-- 岩友资料卡主卡 -->
   <view class="card-dark passport-card">
     <view class="passport-top">
       <image class="avatar" src="{{profile.avatarUrl}}" mode="aspectFill" />
@@ -32,7 +32,7 @@
     </view>
 
     <view class="card-gen-btn" bindtap="generateClimberCard">
-      生成名片
+      生成资料卡
     </view>
   </view>
 
@@ -168,7 +168,7 @@
     </view>
   </view>
 
-  <!-- 隐藏的 Canvas 2D 用于绘制高清岩友名片 -->
+  <!-- 隐藏的 Canvas 2D 用于绘制高清岩友资料卡 -->
   <canvas
     type="2d"
     id="climberCardCanvas"
@@ -176,11 +176,11 @@
     style="width: 750px; height: {{cardCanvasH}}px;"
   ></canvas>
 
-  <!-- 岩友名片预览与保存弹窗 -->
+  <!-- 岩友资料卡预览与保存弹窗 -->
   <view wx:if="{{cardPreviewUrl}}" class="card-modal-mask" bindtap="closeCardModal">
     <view class="card-modal-box" catchtap="noop">
       <view class="card-modal-head">
-        <view class="card-modal-title">我的岩友名片</view>
+        <view class="card-modal-title">我的岩友资料卡</view>
         <view class="modal-close-btn" bindtap="closeCardModal">
           <text class="modal-close-x">×</text>
           <text>关闭</text>

@@ -79,7 +79,7 @@
   <view class="card">
     <view class="section-head">
       <view class="section-title">身体数据（均非必填）</view>
-      <view class="section-sub">仅公开项展示在名片中</view>
+      <view class="section-sub">仅公开项展示在资料卡中</view>
     </view>
 
     <view class="form-line">
@@ -136,7 +136,7 @@
     <view class="ape-preview">
       <view>
         <view class="ape-title">Ape Index（臂展 − 身高）</view>
-        <view class="ape-sub">{{form.publicFields.height && form.publicFields.wingspan ? apeInfo.label : '身高或臂展不公开，名片不展示猿指'}}</view>
+        <view class="ape-sub">{{form.publicFields.height && form.publicFields.wingspan ? apeInfo.label : '身高或臂展不公开，资料卡不展示猿指'}}</view>
       </view>
       <view class="ape-num">{{apeInfo.display}}</view>
     </view>

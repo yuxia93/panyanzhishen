@@ -876,7 +876,7 @@ function calcClimberCardHeight(profile = {}, apeInfo = {}) {
 }
 
 /**
- * 绘制岩友名片海报（仅展示用户设为公开的攀岩能力与身体数据）
+ * 绘制岩友资料卡海报（仅展示用户设为公开的攀岩能力与身体数据）
  */
 async function drawClimberCardPoster(canvas, ctx, data) {
   const { profile, cityText, apeInfo, career } = data;
@@ -945,12 +945,12 @@ async function drawClimberCardPoster(canvas, ctx, data) {
   ctx.restore();
 
   // 顶部小徽章
-  fillRoundRect(ctx, pad + 34, pad + 30, 224, 38, 19, 'rgba(255, 255, 255, 0.24)');
+  fillRoundRect(ctx, pad + 34, pad + 30, 248, 38, 19, 'rgba(255, 255, 255, 0.24)');
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '600 19px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('CLIMBER CARD · 岩友名片', pad + 48, pad + 49);
+  ctx.fillText('CLIMBER CARD · 岩友资料卡', pad + 48, pad + 49);
 
   // 头像绘制（圆角裁剪）
   const avatarPath = await downloadAvatarForCanvas(profile.avatarUrl);
@@ -1128,7 +1128,7 @@ async function drawClimberCardPoster(canvas, ctx, data) {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#0D9488';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText('攀岩之神 · 岩友名片', innerX, footTextY);
+  ctx.fillText('攀岩之神 · 岩友资料卡', innerX, footTextY);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#94A3B8';
