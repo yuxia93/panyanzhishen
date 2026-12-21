@@ -1,5 +1,6 @@
 const storage = require('../../utils/storage');
 const poster = require('../../utils/poster');
+const social = require('../../utils/social');
 
 Page({
   data: {
@@ -12,6 +13,7 @@ Page({
       totalRoutes: 0,
       bestHangStr: '--'
     },
+    savingSetting: false,
     cardCanvasH: 1060,
     cardPreviewUrl: ''
   },
@@ -20,7 +22,62 @@ Page({
     this.loadProfile();
     storage.syncAllFromCloud().then(() => {
       this.loadProfile();
+      this.ensureClimberId();
     });
+  },
+
+  async ensureClimberId() {
+    const p = storage.getProfile();
+    if (p && p.climberId) return;
+    try {
+      const res = await social.ensureMyId();
+      if (res && res.climberId) {
+        storage.setLocalClimberId(res.climberId);
+        this.setData({ 'profile.climberId': res.climberId });
+      }
+    } catch (e) {
+      console.warn('[profile] ensureMyId failed:', e);
+    }
+  },
+
+  copyMyId() {
+    const id = this.data.profile && this.data.profile.climberId;
+    if (!id) {
+      wx.showToast({ title: 'ID 生成中，请稍候', icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: id,
+      success: () => {
+        wx.showToast({ title: '已复制我的 ID', icon: 'success' });
+      }
+    });
+  },
+
+  async toggleCalendarPublic() {
+    if (this.data.savingSetting) return;
+    const prev = this.data.profile.calendarPublic !== false;
+    const next = !prev;
+    this.setData({
+      savingSetting: true,
+      'profile.calendarPublic': next
+    });
+    try {
+      await storage.saveProfile({
+        ...storage.getProfile(),
+        calendarPublic: next
+      });
+      wx.showToast({
+        title: next ? '攀岩日历已设为公开' : '攀岩日历已设为不公开',
+        icon: 'success'
+      });
+    } catch (err) {
+      console.error('[profile] toggleCalendarPublic failed:', err);
+      this.setData({ 'profile.calendarPublic': prev });
+      wx.showToast({ title: '设置保存失败，请重试', icon: 'none' });
+    } finally {
+      this.setData({ savingSetting: false });
+    }
   },
 
   loadProfile() {

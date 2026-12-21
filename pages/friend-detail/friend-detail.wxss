@@ -405,94 +405,44 @@
   line-height: 1.45;
 }
 
-/* 留言区 */
-.msg-input-box {
-  margin-bottom: 18rpx;
+.follow-head-btn {
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background-color: #FFFFFF;
+  color: #0D9488;
+  font-size: 24rpx;
+  font-weight: 500;
+  flex-shrink: 0;
 }
 
-.msg-textarea {
-  width: 100%;
-  height: 128rpx;
-  background-color: #F4F9F8;
-  border: 1rpx solid #DCEAE6;
-  border-radius: 14rpx;
-  padding: 16rpx 18rpx;
-  font-size: 26rpx;
-  color: #1F2D3D;
-  box-sizing: border-box;
-  margin-bottom: 14rpx;
-}
-
-.msg-send-btn {
-  height: 74rpx;
-}
-
-.msg-row {
-  padding: 14rpx 16rpx;
-  border-radius: 14rpx;
-  margin-bottom: 12rpx;
-}
-
-.msg-row:last-child {
-  margin-bottom: 0;
-}
-
-.msg-row-me {
-  background-color: #EDF9F6;
-  border: 1rpx solid #D5EFE9;
-}
-
-.msg-row-other {
-  background-color: #FFF7FA;
-  border: 1rpx solid #F4D5DF;
-}
-
-.msg-row-head {
+.hang-only-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6rpx;
+  background-color: #F4F9F8;
+  border-radius: 14rpx;
+  padding: 18rpx 20rpx;
 }
 
-.msg-sender-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
+.hang-only-lbl {
+  font-size: 25rpx;
+  color: #526576;
 }
 
-.msg-tag {
-  font-size: 22rpx;
-  font-weight: 500;
-  padding: 2rpx 12rpx;
-  border-radius: 999rpx;
+.hang-only-val {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #0F766E;
+  font-variant-numeric: tabular-nums;
 }
 
-.msg-tag-me {
-  background-color: #D7F0E3;
-  color: #1E6B4B;
-}
-
-.msg-tag-other {
-  background-color: #FBE0E8;
-  color: #9E3B5A;
-}
-
-.msg-time {
-  font-size: 22rpx;
-  color: #94A3B8;
-}
-
-.msg-del {
-  font-size: 23rpx;
-  color: #94A3B8;
-  padding: 2rpx 8rpx;
-}
-
-.msg-text {
-  font-size: 26rpx;
-  color: #1F2D3D;
-  line-height: 1.5;
-  word-break: break-all;
+.cal-private-box {
+  padding: 36rpx 20rpx;
+  text-align: center;
+  background-color: #F4F9F8;
+  border-radius: 16rpx;
+  font-size: 25rpx;
+  color: #7A8B99;
 }
 
 .remove-wrap {

@@ -1,174 +1,127 @@
-const storage = require('../../utils/storage');
 const social = require('../../utils/social');
 
 Page({
   data: {
-    activeTab: 'friends', // friends | messages
-    myOpenid: '',
-    loading: false,
-    friends: [],
-    myMessages: [],
-    incomingInvite: null,
-    accepting: false
-  },
+    loading: true,
+    following: [],
 
-  pendingInviteFrom: '',
-
-  onLoad(options) {
-    if (options && options.inviteFrom) {
-      this.pendingInviteFrom = decodeURIComponent(options.inviteFrom);
-    }
+    searchKeyword: '',
+    searching: false,
+    searchResult: null, // { user, isSelf, isFollowed }
+    searchNotFound: false,
+    followingAction: false
   },
 
   onShow() {
-    this.loadData();
-    if (this.pendingInviteFrom) {
-      const inviterId = this.pendingInviteFrom;
-      this.pendingInviteFrom = '';
-      this.checkIncomingInvite(inviterId);
-    }
+    // 顺手确保当前用户已生成唯一 ID（仅存云端，不在岩圈展示他人 ID）
+    social.ensureMyId().catch(() => {});
+    this.loadFollowing();
   },
 
-  onPullDownRefresh() {
-    this.loadData().finally(() => {
-      wx.stopPullDownRefresh();
-    });
+  async onPullDownRefresh() {
+    await this.loadFollowing();
+    wx.stopPullDownRefresh();
   },
 
-  switchTab(e) {
-    const tab = e.currentTarget.dataset.tab;
-    if (tab === this.data.activeTab) return;
-    this.setData({ activeTab: tab });
-    if (tab === 'messages') {
-      this.loadMyMessages();
-    }
+  formatCity(city) {
+    return Array.isArray(city) && city.length > 0 ? city.slice(0, 2).join(' · ') : '';
   },
 
-  async loadData() {
+  async loadFollowing() {
     this.setData({ loading: true });
     try {
-      const res = await social.listFriends();
-      const friends = (res.friends || []).map((f) => ({
-        ...f,
-        cityText: f.city && f.city.length > 0 ? f.city.slice(0, 2).join(' · ') : '',
-        latestMsgText: f.latestMessage
-          ? `${f.latestMessage.fromMe ? '我：' : ''}${f.latestMessage.content}`
-          : '',
-        latestMsgTime: f.latestMessage ? social.formatMsgTime(f.latestMessage.createdAt) : ''
+      const res = await social.listFollowing();
+      const list = (res.following || []).map((u) => ({
+        ...u,
+        cityText: this.formatCity(u.city)
       }));
-      this.setData({
-        myOpenid: res.myOpenid || '',
-        friends
-      });
-
-      if (this.data.activeTab === 'messages') {
-        await this.loadMyMessages();
-      }
+      this.setData({ following: list });
     } catch (err) {
-      console.warn('[friends] listFriends failed:', err);
+      console.warn('[yanquan] listFollowing failed:', err);
     } finally {
       this.setData({ loading: false });
     }
   },
 
-  async loadMyMessages() {
-    try {
-      const res = await social.listMyMessages();
-      const list = (res.messages || []).map((m) => ({
-        ...m,
-        timeText: social.formatMsgTime(m.createdAt)
-      }));
-      this.setData({
-        myOpenid: res.myOpenid || this.data.myOpenid,
-        myMessages: list
-      });
-    } catch (err) {
-      console.warn('[friends] listMyMessages failed:', err);
-    }
+  onSearchInput(e) {
+    const val = (e.detail.value || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    this.setData({
+      searchKeyword: val,
+      searchNotFound: false,
+      searchResult: val ? this.data.searchResult : null
+    });
   },
 
-  async checkIncomingInvite(fromOpenid) {
+  clearSearch() {
+    this.setData({
+      searchKeyword: '',
+      searchResult: null,
+      searchNotFound: false
+    });
+  },
+
+  async onSearchId() {
+    const id = (this.data.searchKeyword || '').trim().toUpperCase();
+    if (!id) {
+      wx.showToast({ title: '请输入岩友 ID', icon: 'none' });
+      return;
+    }
+    if (this.data.searching) return;
+
+    this.setData({ searching: true, searchNotFound: false, searchResult: null });
     try {
-      const res = await social.getInviteInfo(fromOpenid);
-      if (res.status === 'self') {
-        wx.showToast({ title: '这是你自己的邀请链接', icon: 'none' });
-        return;
-      }
-      if (res.status === 'already_friends') {
-        wx.showToast({ title: `与 ${res.inviter.nickname} 已是好友`, icon: 'none' });
-        return;
-      }
-      if (res.status === 'pending' && res.inviter) {
+      const res = await social.searchUserById(id);
+      if (!res.found || !res.user) {
+        this.setData({ searchNotFound: true, searchResult: null });
+      } else {
         this.setData({
-          incomingInvite: {
-            ...res.inviter,
-            cityText: res.inviter.city && res.inviter.city.length > 0
-              ? res.inviter.city.slice(0, 2).join(' · ')
-              : '未设置城市'
+          searchNotFound: false,
+          searchResult: {
+            isSelf: Boolean(res.isSelf),
+            isFollowed: Boolean(res.isFollowed),
+            user: {
+              ...res.user,
+              cityText: this.formatCity(res.user.city)
+            }
           }
         });
       }
     } catch (err) {
-      console.warn('[friends] checkIncomingInvite failed:', err);
+      wx.showToast({ title: (err && err.message) || '搜索失败，请重试', icon: 'none' });
+    } finally {
+      this.setData({ searching: false });
     }
   },
 
-  dismissInvite() {
-    this.setData({ incomingInvite: null });
-  },
+  async followSearchedUser() {
+    const sr = this.data.searchResult;
+    if (!sr || !sr.user || sr.isSelf || sr.isFollowed || this.data.followingAction) return;
 
-  async acceptIncomingInvite() {
-    const inv = this.data.incomingInvite;
-    if (!inv || this.data.accepting) return;
-
-    this.setData({ accepting: true });
-    wx.showLoading({ title: '正在添加好友...', mask: true });
+    this.setData({ followingAction: true });
+    wx.showLoading({ title: '关注中...', mask: true });
     let ok = false;
     try {
-      await social.acceptInvite(inv.openid);
-      this.setData({ incomingInvite: null });
-      await this.loadData();
+      await social.followUser(sr.user.openid);
+      this.setData({ 'searchResult.isFollowed': true });
+      await this.loadFollowing();
       ok = true;
     } catch (err) {
-      console.error('[friends] acceptInvite failed:', err);
+      console.error('[yanquan] followUser failed:', err);
     } finally {
-      this.setData({ accepting: false });
+      this.setData({ followingAction: false });
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '已互加为岩友！' : '添加失败，请重试',
+      title: ok ? '已关注该岩友' : '关注失败，请重试',
       icon: ok ? 'success' : 'none'
     });
   },
 
-  noop() {},
-
-  openFriendDetail(e) {
+  openUserDetail(e) {
     const openid = e.currentTarget.dataset.openid;
     if (!openid) return;
     wx.navigateTo({
       url: `/pages/friend-detail/friend-detail?openid=${encodeURIComponent(openid)}`
     });
-  },
-
-  // 唯一添加好友方式：发送微信邀请链接
-  onShareAppMessage() {
-    const profile = storage.getProfile();
-    const nickname = profile.nickname || '攀岩岩友';
-    const myOpenid = this.data.myOpenid;
-
-    if (myOpenid) {
-      return {
-        title: `${nickname} 邀请你成为攀岩好友，一起看彼此攀爬日历！`,
-        path: `/pages/friends/friends?inviteFrom=${encodeURIComponent(myOpenid)}`,
-        imageUrl: '/images/share-invite.jpg'
-      };
-    }
-
-    return {
-      title: '攀岩之神 · 来和我一起记录攀岩成长',
-      path: '/pages/friends/friends',
-      imageUrl: '/images/share-invite.jpg'
-    };
   }
 });

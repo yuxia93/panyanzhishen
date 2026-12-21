@@ -37,6 +37,30 @@
   border-radius: 999rpx;
 }
 
+.my-id-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 8rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.my-id-txt {
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.96);
+  letter-spacing: 0.6rpx;
+}
+
+.my-id-copy {
+  font-size: 20rpx;
+  color: #FFFFFF;
+  background-color: rgba(255, 255, 255, 0.24);
+  padding: 1rpx 10rpx;
+  border-radius: 999rpx;
+}
+
 .edit-btn {
   font-size: 24rpx;
   font-weight: 500;
@@ -163,6 +187,56 @@
   font-size: 22rpx;
   color: #7A8B99;
   line-height: 1.45;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+  padding: 6rpx 0 2rpx;
+}
+
+.setting-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-title {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: #1F2D3D;
+}
+
+.setting-sub {
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: #7A8B99;
+  line-height: 1.45;
+}
+
+.setting-toggle {
+  flex-shrink: 0;
+  width: 112rpx;
+  height: 58rpx;
+  line-height: 56rpx;
+  text-align: center;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  font-weight: 500;
+  box-sizing: border-box;
+}
+
+.setting-toggle-on {
+  background-color: #E6F7F4;
+  border: 1rpx solid #99DDD0;
+  color: #0D9488;
+}
+
+.setting-toggle-off {
+  background-color: #F1F5F9;
+  border: 1rpx solid #E2E8F0;
+  color: #94A3B8;
 }
 
 .card-gen-btn {

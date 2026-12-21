@@ -35,7 +35,7 @@
       },
       {
         "pagePath": "pages/friends/friends",
-        "text": "好友列表",
+        "text": "岩圈",
         "iconPath": "images/tabs/friends.png",
         "selectedIconPath": "images/tabs/friends-active.png"
       },

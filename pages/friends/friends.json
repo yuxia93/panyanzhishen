@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "好友列表",
+  "navigationBarTitleText": "岩圈",
   "enablePullDownRefresh": true,
-  "backgroundColor": "#F4F9F7"
+  "backgroundTextStyle": "dark"
 }

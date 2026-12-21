@@ -4,9 +4,13 @@ const social = require('../../utils/social');
 
 Page({
   data: {
-    friendOpenid: '',
+    targetOpenid: '',
     loading: true,
     errorMsg: '',
+    isSelf: false,
+    isFollowed: false,
+    followBusy: false,
+    calendarPublic: true,
 
     profile: {},
     cityText: '未设置城市',
@@ -28,12 +32,8 @@ Page({
     calendarDays: [],
     monthLogDays: 0,
     monthRouteCount: 0,
-    dayLogs: [],
     dayPlans: [],
-
-    messages: [],
-    draftMessage: '',
-    sendingMsg: false
+    dayLogs: []
   },
 
   logsMap: {},
@@ -45,24 +45,25 @@ Page({
     const openid = options && options.openid ? decodeURIComponent(options.openid) : '';
 
     this.setData({
-      friendOpenid: openid,
+      targetOpenid: openid,
       year: now.getFullYear(),
       month: now.getMonth() + 1,
       todayStr,
       selectedDate: todayStr
     });
 
-    if (openid) {
-      this.loadFriendDetail();
-    } else {
-      this.setData({ loading: false, errorMsg: '缺少好友信息' });
+    if (!openid) {
+      this.setData({ loading: false, errorMsg: '缺少岩友信息' });
+      return;
     }
+
+    this.loadUserDetail();
   },
 
-  async loadFriendDetail() {
+  async loadUserDetail() {
     this.setData({ loading: true, errorMsg: '' });
     try {
-      const res = await social.getFriendDetail(this.data.friendOpenid);
+      const res = await social.getUserDetail(this.data.targetOpenid);
       const profile = res.profile || {};
       const pub = profile.publicFields || {};
       const showHeight = pub.height !== false;
@@ -75,34 +76,34 @@ Page({
         ? `📍 ${profile.city.slice(0, 2).join(' · ')}`
         : '📍 未设置城市';
 
-      this.logsMap = res.logsMap || {};
-      this.plansMap = res.plansMap || {};
+      const calendarPublic = res.calendarPublic !== false;
+      this.logsMap = calendarPublic ? (res.logsMap || {}) : {};
+      this.plansMap = calendarPublic ? (res.plansMap || {}) : {};
 
-      const messages = (res.messages || []).map((m) => ({
-        ...m,
-        timeText: social.formatMsgTime(m.createdAt)
-      }));
-
-      wx.setNavigationBarTitle({ title: profile.nickname || '好友档案' });
+      wx.setNavigationBarTitle({ title: profile.nickname || '岩友主页' });
 
       this.setData({
         loading: false,
+        isSelf: Boolean(res.isSelf),
+        isFollowed: Boolean(res.isFollowed),
+        calendarPublic,
         profile,
         cityText,
         apeInfo,
         showApe,
         showAnyBody,
-        career: res.career || { climbDays: 0, gymCount: 0, totalRoutes: 0, bestHangStr: '--' },
-        messages
+        career: res.career || { climbDays: 0, gymCount: 0, totalRoutes: 0, bestHangStr: '--' }
       });
 
-      this.buildCalendar();
-      this.loadSelectedDay();
+      if (calendarPublic) {
+        this.buildCalendar();
+        this.loadSelectedDay();
+      }
     } catch (err) {
       console.error('[friend-detail] load failed:', err);
       this.setData({
         loading: false,
-        errorMsg: (err && err.message) || '加载好友信息失败'
+        errorMsg: (err && err.message) || '加载岩友主页失败'
       });
     }
   },
@@ -128,7 +129,7 @@ Page({
         isCurrentMonth: false,
         isToday: ds === todayStr,
         hasLog: (logsMap[ds] || []).length > 0,
-        hasPlan: (plansMap[ds] || []).length > 0
+        hasPlan: ds >= todayStr && (plansMap[ds] || []).length > 0
       });
     }
 
@@ -148,7 +149,7 @@ Page({
         isCurrentMonth: true,
         isToday: ds === todayStr,
         hasLog: dayLogs.length > 0,
-        hasPlan: (plansMap[ds] || []).length > 0
+        hasPlan: ds >= todayStr && (plansMap[ds] || []).length > 0
       });
     }
 
@@ -163,7 +164,7 @@ Page({
         isCurrentMonth: false,
         isToday: ds === todayStr,
         hasLog: (logsMap[ds] || []).length > 0,
-        hasPlan: (plansMap[ds] || []).length > 0
+        hasPlan: ds >= todayStr && (plansMap[ds] || []).length > 0
       });
     }
 
@@ -176,9 +177,10 @@ Page({
 
   loadSelectedDay() {
     const ds = this.data.selectedDate;
+    const todayStr = this.data.todayStr || storage.formatDate();
     this.setData({
-      dayLogs: (this.logsMap && this.logsMap[ds]) || [],
-      dayPlans: (this.plansMap && this.plansMap[ds]) || []
+      dayPlans: ds >= todayStr ? ((this.plansMap && this.plansMap[ds]) || []) : [],
+      dayLogs: (this.logsMap && this.logsMap[ds]) || []
     });
   },
 
@@ -239,90 +241,53 @@ Page({
     });
   },
 
-  // ================= 双向私密留言 =================
-  onDraftMessageInput(e) {
-    this.setData({ draftMessage: e.detail.value });
-  },
-
-  async submitMessage() {
-    const content = (this.data.draftMessage || '').trim();
-    if (!content) {
-      wx.showToast({ title: '请先输入留言内容', icon: 'none' });
-      return;
-    }
-    if (this.data.sendingMsg) return;
-
-    this.setData({ sendingMsg: true });
-    wx.showLoading({ title: '发送中...', mask: true });
+  async followCurrentUser() {
+    if (this.data.isSelf || this.data.isFollowed || this.data.followBusy) return;
+    this.setData({ followBusy: true });
+    wx.showLoading({ title: '关注中...', mask: true });
     let ok = false;
-    let errMsg = '留言发送失败';
     try {
-      const res = await social.sendMessage(this.data.friendOpenid, content);
-      const item = {
-        ...res.message,
-        timeText: social.formatMsgTime(res.message.createdAt)
-      };
-      this.setData({
-        draftMessage: '',
-        messages: [item, ...this.data.messages]
-      });
+      await social.followUser(this.data.targetOpenid);
+      this.setData({ isFollowed: true });
       ok = true;
     } catch (err) {
-      console.error('[friend-detail] sendMessage failed:', err);
-      if (err && err.message) errMsg = err.message;
+      console.error('[friend-detail] followUser failed:', err);
     } finally {
-      this.setData({ sendingMsg: false });
+      this.setData({ followBusy: false });
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '留言已发送' : errMsg,
-      icon: ok ? 'success' : 'none',
-      duration: ok ? 1500 : 2500
+      title: ok ? '已关注' : '关注失败，请重试',
+      icon: ok ? 'success' : 'none'
     });
   },
 
-  deleteMessage(e) {
-    const id = e.currentTarget.dataset.id;
+  unfollowCurrentUser() {
+    if (this.data.isSelf || !this.data.isFollowed || this.data.followBusy) return;
     wx.showModal({
-      title: '删除留言',
-      content: '确认删除这条留言吗？',
-      success: async (res) => {
-        if (!res.confirm) return;
-        try {
-          await social.deleteMessage(id);
-          this.setData({
-            messages: this.data.messages.filter((m) => m.id !== id)
-          });
-          wx.showToast({ title: '已删除', icon: 'success' });
-        } catch (err) {
-          wx.showToast({ title: '删除失败', icon: 'none' });
-        }
-      }
-    });
-  },
-
-  removeFriend() {
-    wx.showModal({
-      title: '删除好友',
-      content: `确认与 ${this.data.profile.nickname || '该岩友'} 解除好友关系吗？解除后双方将无法互看档案与日历。`,
+      title: '取消关注',
+      content: `确认取消关注 ${this.data.profile.nickname || '该岩友'} 吗？`,
       confirmColor: '#DC2626',
       success: async (res) => {
         if (!res.confirm) return;
+        this.setData({ followBusy: true });
         wx.showLoading({ title: '处理中...', mask: true });
         let ok = false;
         try {
-          await social.removeFriend(this.data.friendOpenid);
+          await social.unfollowUser(this.data.targetOpenid);
+          this.setData({ isFollowed: false });
           ok = true;
         } catch (err) {
-          console.error('[friend-detail] removeFriend failed:', err);
+          console.error('[friend-detail] unfollowUser failed:', err);
         } finally {
+          this.setData({ followBusy: false });
           wx.hideLoading();
         }
         if (ok) {
-          wx.showToast({ title: '已解除好友', icon: 'success' });
+          wx.showToast({ title: '已取消关注', icon: 'success' });
           setTimeout(() => wx.navigateBack(), 450);
         } else {
-          wx.showToast({ title: '操作失败', icon: 'none' });
+          wx.showToast({ title: '操作失败，请重试', icon: 'none' });
         }
       }
     });

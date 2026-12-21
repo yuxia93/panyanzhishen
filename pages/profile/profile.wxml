@@ -8,6 +8,10 @@
         <view class="city-row">
           <text class="city-tag">{{cityText}}</text>
         </view>
+        <view class="my-id-row" bindtap="copyMyId">
+          <text class="my-id-txt">我的 ID：{{profile.climberId || '生成中...'}}</text>
+          <text wx:if="{{profile.climberId}}" class="my-id-copy">复制</text>
+        </view>
       </view>
       <view class="edit-btn" bindtap="goEdit">编辑资料</view>
     </view>
@@ -87,6 +91,26 @@
 
     <view class="career-note">
       * 最长悬挂：统计任意抓握方式 20mm 自重悬挂的最长测验记录
+    </view>
+  </view>
+
+  <!-- 设置 -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">设置</view>
+    </view>
+
+    <view class="setting-row">
+      <view class="setting-info">
+        <view class="setting-title">公开攀岩日历</view>
+        <view class="setting-sub">关闭后，关注你的岩友将无法查看你的攀爬日历与计划</view>
+      </view>
+      <view
+        class="setting-toggle {{profile.calendarPublic !== false ? 'setting-toggle-on' : 'setting-toggle-off'}}"
+        bindtap="toggleCalendarPublic"
+      >
+        {{profile.calendarPublic !== false ? '公开' : '不公开'}}
+      </view>
     </view>
   </view>
 

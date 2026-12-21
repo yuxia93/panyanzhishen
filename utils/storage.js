@@ -64,6 +64,7 @@ const DEFAULT_PUBLIC_FIELDS = {
 
 const DEFAULT_PROFILE = {
   _id: '',
+  climberId: '',
   avatarUrl: '/images/default-avatar.png',
   nickname: '攀岩之神',
   city: [],
@@ -73,7 +74,8 @@ const DEFAULT_PROFILE = {
   height: '',
   weight: '',
   wingspan: '',
-  publicFields: { ...DEFAULT_PUBLIC_FIELDS }
+  publicFields: { ...DEFAULT_PUBLIC_FIELDS },
+  calendarPublic: true
 };
 
 // 仅作为当前运行期内存视图，不落盘本地 Storage
@@ -223,6 +225,7 @@ function normalizePublicFields(raw) {
 function normalizeProfile(raw = {}) {
   return {
     _id: raw._id || '',
+    climberId: raw.climberId || '',
     avatarUrl: raw.avatarUrl || DEFAULT_PROFILE.avatarUrl,
     nickname: raw.nickname || DEFAULT_PROFILE.nickname,
     city: Array.isArray(raw.city) ? raw.city : [],
@@ -232,8 +235,14 @@ function normalizeProfile(raw = {}) {
     height: raw.height || '',
     weight: raw.weight || '',
     wingspan: raw.wingspan || '',
-    publicFields: normalizePublicFields(raw.publicFields)
+    publicFields: normalizePublicFields(raw.publicFields),
+    calendarPublic: raw.calendarPublic !== false
   };
+}
+
+function setLocalClimberId(climberId) {
+  if (!climberId) return;
+  memState.profile = { ...normalizeProfile(memState.profile), climberId };
 }
 
 function rebuildRecentGymsFromRecords(logsMap, plansMap, existing = []) {
@@ -408,9 +417,15 @@ async function saveProfile(profile) {
     weight: clean.weight,
     wingspan: clean.wingspan,
     publicFields: clean.publicFields,
+    calendarPublic: clean.calendarPublic !== false,
     recentGyms: memState.recentGyms,
     updatedAt: Date.now()
   };
+  const preservedClimberId = clean.climberId || (memState.profile && memState.profile.climberId) || '';
+  if (preservedClimberId) {
+    payload.climberId = preservedClimberId;
+    clean.climberId = preservedClimberId;
+  }
 
   let docId = clean._id;
   if (!docId) {
@@ -874,6 +889,7 @@ module.exports = {
   getSyncStatus,
   getProfile,
   saveProfile,
+  setLocalClimberId,
   getHangTests,
   getHangTestsByDate,
   addHangTest,

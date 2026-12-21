@@ -10,8 +10,7 @@ const COLLECTIONS = {
   HANG_TESTS: 'pyzs_hang_tests',
   CALENDAR_LOGS: 'pyzs_calendar_logs',
   CALENDAR_PLANS: 'pyzs_calendar_plans',
-  FRIENDS: 'pyzs_friends',
-  MESSAGES: 'pyzs_messages'
+  FOLLOWS: 'pyzs_follows'
 };
 
 let initialized = false;
