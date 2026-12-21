@@ -14,12 +14,18 @@ Page({
       bestHangStr: '--'
     },
     savingSetting: false,
+    regeneratingId: false,
+    followers: [],
+    followersLoaded: false,
+    followersLoading: false,
+    removingFollowerId: '',
     cardCanvasH: 1060,
     cardPreviewUrl: ''
   },
 
   onShow() {
     this.loadProfile();
+    this.loadFollowers(!this.data.followersLoaded);
     storage.syncAllFromCloud().then(() => {
       this.loadProfile();
       this.ensureClimberId();
@@ -78,6 +84,101 @@ Page({
     } finally {
       this.setData({ savingSetting: false });
     }
+  },
+
+  async loadFollowers(showLoadingState = false) {
+    if (showLoadingState) {
+      this.setData({ followersLoading: true });
+    }
+    try {
+      const res = await social.listFollowers();
+      const list = (res.followers || []).map((u) => ({
+        openid: u.openid,
+        avatarUrl: u.avatarUrl || '/images/default-avatar.png',
+        nickname: u.nickname || '攀岩岩友'
+      }));
+      this.setData({
+        followers: list,
+        followersLoaded: true
+      });
+    } catch (err) {
+      console.warn('[profile] listFollowers failed:', err);
+    } finally {
+      if (showLoadingState) {
+        this.setData({ followersLoading: false });
+      }
+    }
+  },
+
+  confirmRemoveFollower(e) {
+    const openid = e.currentTarget.dataset.openid;
+    const nickname = e.currentTarget.dataset.nickname || '该岩友';
+    if (!openid || this.data.removingFollowerId) return;
+
+    wx.showModal({
+      title: '取消对方关注',
+      content: `确认取消 ${nickname} 对你的关注吗？操作后对方将无法看到你，且不会收到通知。`,
+      confirmText: '确认取消',
+      confirmColor: '#DC2626',
+      success: async (res) => {
+        if (!res.confirm) return;
+        this.setData({ removingFollowerId: openid });
+        wx.showLoading({ title: '处理中...', mask: true });
+        let ok = false;
+        try {
+          await social.removeFollower(openid);
+          const next = (this.data.followers || []).filter((item) => item.openid !== openid);
+          this.setData({ followers: next });
+          ok = true;
+        } catch (err) {
+          console.error('[profile] removeFollower failed:', err);
+        } finally {
+          this.setData({ removingFollowerId: '' });
+          wx.hideLoading();
+        }
+        wx.showToast({
+          title: ok ? '已取消对方关注' : '操作失败，请重试',
+          icon: ok ? 'success' : 'none'
+        });
+      }
+    });
+  },
+
+  confirmRegenerateId() {
+    if (this.data.regeneratingId) return;
+    wx.showModal({
+      title: '重新生成 ID',
+      content: '重新生成后，已关注你的人将无法看到你，需要通过新 ID 重新搜索并关注。确认重新生成吗？',
+      confirmText: '重新生成',
+      confirmColor: '#DC2626',
+      success: async (res) => {
+        if (!res.confirm) return;
+        this.setData({ regeneratingId: true });
+        wx.showLoading({ title: '重新生成中...', mask: true });
+        let newId = '';
+        try {
+          const result = await social.regenerateMyId();
+          if (result && result.climberId) {
+            newId = result.climberId;
+            storage.setLocalClimberId(newId);
+            this.setData({
+              'profile.climberId': newId,
+              followers: [],
+              followersLoaded: true
+            });
+          }
+        } catch (err) {
+          console.error('[profile] regenerateMyId failed:', err);
+        } finally {
+          this.setData({ regeneratingId: false });
+          wx.hideLoading();
+        }
+        wx.showToast({
+          title: newId ? 'ID 已重新生成' : '生成失败，请重试',
+          icon: newId ? 'success' : 'none'
+        });
+      }
+    });
   },
 
   loadProfile() {

@@ -150,9 +150,10 @@ async function getPublicProfileByOpenid(db, openid) {
   return buildPublicProfile(openid, doc);
 }
 
-async function allocateUniqueClimberId(db) {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
+async function allocateUniqueClimberId(db, excludeId = '') {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
     const candidate = generateClimberId();
+    if (excludeId && candidate === excludeId) continue;
     try {
       const check = await db
         .collection('pyzs_profiles')
@@ -166,7 +167,11 @@ async function allocateUniqueClimberId(db) {
       return candidate;
     }
   }
-  return generateClimberId();
+  let fallback = generateClimberId();
+  while (excludeId && fallback === excludeId) {
+    fallback = generateClimberId();
+  }
+  return fallback;
 }
 
 /**
@@ -222,6 +227,71 @@ async function ensureMyId(myOpenid) {
     code: 0,
     myOpenid,
     climberId
+  };
+}
+
+/**
+ * 重新生成当前用户的专属 ID，并静默清空所有已关注自己的人（对方需重新搜索并关注）
+ */
+async function regenerateMyId(myOpenid) {
+  const db = cloud.database();
+  await Promise.all([
+    ensureCollection(db, 'pyzs_profiles'),
+    ensureCollection(db, 'pyzs_follows')
+  ]);
+
+  const existing = await getRawProfileDoc(db, myOpenid);
+  const oldClimberId = (existing && existing.climberId) || '';
+  const climberId = await allocateUniqueClimberId(db, oldClimberId);
+  const now = Date.now();
+
+  if (existing && existing._id) {
+    await db.collection('pyzs_profiles').doc(existing._id).update({
+      data: {
+        climberId,
+        updatedAt: now
+      }
+    });
+  } else {
+    await db.collection('pyzs_profiles').add({
+      data: {
+        _openid: myOpenid,
+        climberId,
+        avatarUrl: '/images/default-avatar.png',
+        nickname: '攀岩之神',
+        city: [],
+        boulderLevel: 'V3',
+        leadLevel: '5.10d',
+        topRopeLevel: '5.11a',
+        height: '',
+        weight: '',
+        wingspan: '',
+        publicFields: { ...DEFAULT_PUBLIC_FIELDS },
+        calendarPublic: true,
+        recentGyms: [],
+        createdAt: now,
+        updatedAt: now
+      }
+    });
+  }
+
+  // 清空所有已关注当前用户的关注记录（静默处理，不发送任何通知）
+  let removedFollowers = 0;
+  for (let i = 0; i < 50; i += 1) {
+    const rmRes = await db
+      .collection('pyzs_follows')
+      .where({ targetOpenid: myOpenid })
+      .remove();
+    const removed = (rmRes && rmRes.stats && rmRes.stats.removed) || 0;
+    removedFollowers += removed;
+    if (removed === 0) break;
+  }
+
+  return {
+    code: 0,
+    myOpenid,
+    climberId,
+    removedFollowers
   };
 }
 
@@ -384,6 +454,63 @@ async function listFollowing(myOpenid) {
   };
 }
 
+/**
+ * 获取关注当前用户的岩友列表（不暴露对方 ID）
+ */
+async function listFollowers(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+
+  const followDocs = await fetchAllWhere(db, 'pyzs_follows', { targetOpenid: myOpenid }, 'createdAt', 'desc');
+
+  const seen = new Set();
+  const uniqueFollowers = [];
+  followDocs.forEach((doc) => {
+    if (!doc || !doc.followerOpenid || doc.followerOpenid === myOpenid || seen.has(doc.followerOpenid)) return;
+    seen.add(doc.followerOpenid);
+    uniqueFollowers.push(doc);
+  });
+
+  const followers = await Promise.all(
+    uniqueFollowers.map(async (f) => {
+      const doc = await getRawProfileDoc(db, f.followerOpenid);
+      return {
+        openid: f.followerOpenid,
+        avatarUrl: (doc && doc.avatarUrl) || '/images/default-avatar.png',
+        nickname: (doc && doc.nickname) || '攀岩岩友',
+        followedAt: f.createdAt || 0
+      };
+    })
+  );
+
+  return {
+    code: 0,
+    myOpenid,
+    followers
+  };
+}
+
+/**
+ * 手动静默移除某个关注自己的岩友（不会通知对方）
+ */
+async function removeFollower(myOpenid, followerOpenid) {
+  const followerId = String(followerOpenid || '').trim();
+  if (!followerId) return { code: 400, message: '缺少目标用户标识' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+
+  const rmRes = await db
+    .collection('pyzs_follows')
+    .where({ followerOpenid: followerId, targetOpenid: myOpenid })
+    .remove();
+
+  return {
+    code: 0,
+    removed: (rmRes && rmRes.stats && rmRes.stats.removed) || 0
+  };
+}
+
 async function getUserDetail(myOpenid, targetOpenid) {
   const targetId = String(targetOpenid || '').trim();
   if (!targetId) return { code: 400, message: '缺少岩友标识' };
@@ -526,6 +653,8 @@ exports.main = async (event = {}) => {
   switch (action) {
     case 'ensureMyId':
       return ensureMyId(myOpenid);
+    case 'regenerateMyId':
+      return regenerateMyId(myOpenid);
     case 'searchUserById':
       return searchUserById(myOpenid, event.climberId);
     case 'followUser':
@@ -534,6 +663,10 @@ exports.main = async (event = {}) => {
       return unfollowUser(myOpenid, event.targetOpenid);
     case 'listFollowing':
       return listFollowing(myOpenid);
+    case 'listFollowers':
+      return listFollowers(myOpenid);
+    case 'removeFollower':
+      return removeFollower(myOpenid, event.followerOpenid);
     case 'getUserDetail':
       return getUserDetail(myOpenid, event.targetOpenid);
     case 'checkText': {

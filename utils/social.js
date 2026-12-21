@@ -22,10 +22,13 @@ async function callSocial(action, payload = {}) {
 
 module.exports = {
   ensureMyId: () => callSocial('ensureMyId'),
+  regenerateMyId: () => callSocial('regenerateMyId'),
   searchUserById: (climberId) => callSocial('searchUserById', { climberId }),
   followUser: (targetOpenid) => callSocial('followUser', { targetOpenid }),
   unfollowUser: (targetOpenid) => callSocial('unfollowUser', { targetOpenid }),
   listFollowing: () => callSocial('listFollowing'),
+  listFollowers: () => callSocial('listFollowers'),
+  removeFollower: (followerOpenid) => callSocial('removeFollower', { followerOpenid }),
   getUserDetail: (targetOpenid) => callSocial('getUserDetail', { targetOpenid }),
   checkText: (content, scene = 2) => callSocial('checkText', { content, scene })
 };

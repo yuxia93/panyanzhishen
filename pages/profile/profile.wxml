@@ -112,6 +112,60 @@
         {{profile.calendarPublic !== false ? '公开' : '不公开'}}
       </view>
     </view>
+
+    <view class="setting-divider"></view>
+
+    <view class="setting-row">
+      <view class="setting-info">
+        <view class="setting-title">重新生成 ID</view>
+        <view class="setting-sub">重新生成后，已关注你的人将看不到你，需重新搜索并关注</view>
+      </view>
+      <view
+        class="setting-action-btn setting-action-danger {{regeneratingId ? 'setting-action-disabled' : ''}}"
+        bindtap="confirmRegenerateId"
+      >
+        {{regeneratingId ? '生成中' : '重新生成'}}
+      </view>
+    </view>
+
+    <view class="setting-divider"></view>
+
+    <view class="followers-section">
+      <view class="setting-row">
+        <view class="setting-info">
+          <view class="setting-title">关注我的人</view>
+          <view class="setting-sub">点击右侧 × 可取消对方关注，不会通知对方</view>
+        </view>
+        <view class="followers-count">{{followersLoaded ? followers.length + ' 人' : '加载中'}}</view>
+      </view>
+
+      <view wx:if="{{followersLoading && !followersLoaded}}" class="followers-inline-empty">
+        正在加载...
+      </view>
+      <view wx:elif="{{followersLoaded && followers.length === 0}}" class="followers-inline-empty">
+        暂无岩友关注你
+      </view>
+      <view wx:elif="{{followers.length > 0}}" class="followers-list">
+        <view
+          wx:for="{{followers}}"
+          wx:key="openid"
+          class="follower-item"
+        >
+          <image class="follower-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+          <view class="follower-body">
+            <text class="follower-name">{{item.nickname}}</text>
+          </view>
+          <view
+            class="follower-remove-x"
+            data-openid="{{item.openid}}"
+            data-nickname="{{item.nickname}}"
+            bindtap="confirmRemoveFollower"
+          >
+            ×
+          </view>
+        </view>
+      </view>
+    </view>
   </view>
 
   <!-- 隐藏的 Canvas 2D 用于绘制高清岩友名片 -->
