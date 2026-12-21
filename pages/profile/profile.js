@@ -42,9 +42,9 @@ Page({
     wx.navigateTo({ url: '/pages/profile-edit/profile-edit' });
   },
 
-  // ================= 生成岩友名片 =================
+  // ================= 生成岩友资料卡 =================
   async generateClimberCard() {
-    wx.showLoading({ title: '正在生成岩友名片...', mask: true });
+    wx.showLoading({ title: '正在生成岩友资料卡...', mask: true });
     try {
       const targetH = poster.calcClimberCardHeight(this.data.profile, this.data.apeInfo);
       if (targetH !== this.data.cardCanvasH) {
@@ -75,7 +75,7 @@ Page({
     } catch (err) {
       console.error('[profile] generateClimberCard failed:', err);
       wx.hideLoading();
-      wx.showToast({ title: '名片生成失败，请重试', icon: 'none' });
+      wx.showToast({ title: '资料卡生成失败，请重试', icon: 'none' });
       return;
     }
     wx.hideLoading();
