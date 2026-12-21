@@ -523,7 +523,7 @@ Page({
         fromFriend: sender
       }));
       return {
-        title: `一起爬岩！${targetPlan.date || this.data.selectedDate} 去 ${targetPlan.gym}`,
+        title: `一起攀岩！${targetPlan.date || this.data.selectedDate} 去 ${targetPlan.gym}`,
         path: `/pages/calendar/calendar?sharePlan=${payload}`,
         imageUrl: '/images/share-plan.jpg'
       };
