@@ -9,7 +9,9 @@ const COLLECTIONS = [
   'pyzs_hang_tests',
   'pyzs_calendar_logs',
   'pyzs_calendar_plans',
-  'pyzs_follows'
+  'pyzs_follows',
+  'pyzs_friends',
+  'pyzs_messages'
 ];
 
 const ID_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // 去掉易混淆的 I / L / O
@@ -47,6 +49,10 @@ function getBeijingTodayStr() {
 
 function makeFollowKey(followerOpenid, targetOpenid) {
   return `${followerOpenid}__${targetOpenid}`;
+}
+
+function makeFriendPairKey(a, b) {
+  return [a, b].sort().join('__');
 }
 
 function randomChar(alphabet) {
@@ -602,6 +608,320 @@ async function getUserDetail(myOpenid, targetOpenid) {
   };
 }
 
+// ================= 体验版兼容接口（好友关系 + 双方私密留言） =================
+async function findFriendship(db, openidA, openidB) {
+  await ensureCollection(db, 'pyzs_friends');
+  const pairKey = makeFriendPairKey(openidA, openidB);
+  const res = await db.collection('pyzs_friends').where({ pairKey }).limit(1).get();
+  return (res && res.data && res.data[0]) || null;
+}
+
+async function listFriends(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_friends');
+  await ensureCollection(db, 'pyzs_messages');
+
+  const [listA, listB] = await Promise.all([
+    fetchAllWhere(db, 'pyzs_friends', { userA: myOpenid }),
+    fetchAllWhere(db, 'pyzs_friends', { userB: myOpenid })
+  ]);
+
+  const seen = new Set();
+  const friendships = [];
+  [...listA, ...listB].forEach((doc) => {
+    if (!doc || !doc.pairKey || seen.has(doc.pairKey)) return;
+    seen.add(doc.pairKey);
+    friendships.push(doc);
+  });
+
+  const friends = await Promise.all(
+    friendships.map(async (f) => {
+      const friendOpenid = f.userA === myOpenid ? f.userB : f.userA;
+      const [profile, latestRes] = await Promise.all([
+        getPublicProfileByOpenid(db, friendOpenid),
+        db.collection('pyzs_messages')
+          .where({ pairKey: f.pairKey })
+          .orderBy('createdAt', 'desc')
+          .limit(1)
+          .get()
+          .catch(() => ({ data: [] }))
+      ]);
+
+      const latest = latestRes && latestRes.data && latestRes.data[0];
+      const safeLatest =
+        latest && (latest.fromOpenid === myOpenid || latest.toOpenid === myOpenid)
+          ? {
+              content: latest.content || '',
+              fromMe: latest.fromOpenid === myOpenid,
+              createdAt: latest.createdAt || 0
+            }
+          : null;
+
+      return {
+        ...profile,
+        since: f.createdAt || 0,
+        latestMessage: safeLatest
+      };
+    })
+  );
+
+  return {
+    code: 0,
+    myOpenid,
+    friends
+  };
+}
+
+async function getInviteInfo(myOpenid, fromOpenid) {
+  const inviterId = String(fromOpenid || '').trim();
+  if (!inviterId) {
+    return { code: 400, message: '无效的好友邀请链接' };
+  }
+  if (inviterId === myOpenid) {
+    return { code: 0, status: 'self', myOpenid };
+  }
+
+  const db = cloud.database();
+  const [existing, inviter] = await Promise.all([
+    findFriendship(db, myOpenid, inviterId),
+    getPublicProfileByOpenid(db, inviterId)
+  ]);
+
+  return {
+    code: 0,
+    status: existing ? 'already_friends' : 'pending',
+    myOpenid,
+    inviter
+  };
+}
+
+async function acceptInvite(myOpenid, fromOpenid) {
+  const inviterId = String(fromOpenid || '').trim();
+  if (!inviterId) {
+    return { code: 400, message: '无效的好友邀请链接' };
+  }
+  if (inviterId === myOpenid) {
+    return { code: 400, message: '不能添加自己为好友' };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_friends');
+
+  const existing = await findFriendship(db, myOpenid, inviterId);
+  if (!existing) {
+    const sorted = [myOpenid, inviterId].sort();
+    const pairKey = sorted.join('__');
+    await db.collection('pyzs_friends').add({
+      data: {
+        pairKey,
+        userA: sorted[0],
+        userB: sorted[1],
+        inviterOpenid: inviterId,
+        createdAt: Date.now()
+      }
+    });
+  }
+
+  const friend = await getPublicProfileByOpenid(db, inviterId);
+  return {
+    code: 0,
+    alreadyFriends: Boolean(existing),
+    friend
+  };
+}
+
+async function removeFriend(myOpenid, friendOpenid) {
+  const targetId = String(friendOpenid || '').trim();
+  if (!targetId) return { code: 400, message: '缺少好友标识' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_friends');
+  const pairKey = makeFriendPairKey(myOpenid, targetId);
+  const res = await db.collection('pyzs_friends').where({ pairKey }).get();
+  const docs = (res && res.data) || [];
+
+  await Promise.all(
+    docs.map((d) => db.collection('pyzs_friends').doc(d._id).remove().catch(() => {}))
+  );
+  return { code: 0 };
+}
+
+async function getFriendDetail(myOpenid, friendOpenid) {
+  const targetId = String(friendOpenid || '').trim();
+  if (!targetId) return { code: 400, message: '缺少好友标识' };
+
+  const db = cloud.database();
+  const relation = await findFriendship(db, myOpenid, targetId);
+  if (!relation) {
+    return { code: 403, message: '你们还不是好友，无法查看对方档案' };
+  }
+
+  await ensureCollection(db, 'pyzs_messages');
+
+  const pairKey = makeFriendPairKey(myOpenid, targetId);
+  const [detailRes, msgDocs] = await Promise.all([
+    getUserDetail(myOpenid, targetId),
+    fetchAllWhere(db, 'pyzs_messages', { pairKey }, 'createdAt', 'desc').catch(() => [])
+  ]);
+
+  if (detailRes.code !== 0) return detailRes;
+
+  const messages = msgDocs
+    .filter((m) =>
+      (m.fromOpenid === myOpenid && m.toOpenid === targetId) ||
+      (m.fromOpenid === targetId && m.toOpenid === myOpenid)
+    )
+    .map((m) => ({
+      id: m._id,
+      fromOpenid: m.fromOpenid,
+      toOpenid: m.toOpenid,
+      fromMe: m.fromOpenid === myOpenid,
+      content: m.content || '',
+      createdAt: m.createdAt || 0
+    }));
+
+  return {
+    code: 0,
+    myOpenid,
+    profile: detailRes.profile,
+    career: {
+      climbDays: detailRes.career.climbDays || 0,
+      gymCount: detailRes.career.gymCount || 0,
+      totalRoutes: detailRes.career.totalRoutes || 0,
+      bestHangStr: detailRes.career.bestHangStr || '--'
+    },
+    logsMap: detailRes.logsMap,
+    plansMap: detailRes.plansMap,
+    messages
+  };
+}
+
+async function sendMessage(myOpenid, toOpenid, content) {
+  const targetId = String(toOpenid || '').trim();
+  const text = String(content || '').trim();
+
+  if (!targetId || targetId === myOpenid) {
+    return { code: 400, message: '无效的留言对象' };
+  }
+  if (!text) {
+    return { code: 400, message: '留言内容不能为空' };
+  }
+  if (text.length > 200) {
+    return { code: 400, message: '留言最多 200 字' };
+  }
+
+  const db = cloud.database();
+  const relation = await findFriendship(db, myOpenid, targetId);
+  if (!relation) {
+    return { code: 403, message: '仅互为好友后才能留言' };
+  }
+
+  const sec = await checkTextSecurity(myOpenid, text, 2);
+  if (!sec.pass) {
+    return { code: 422, message: sec.message };
+  }
+
+  await ensureCollection(db, 'pyzs_messages');
+
+  const payload = {
+    pairKey: makeFriendPairKey(myOpenid, targetId),
+    fromOpenid: myOpenid,
+    toOpenid: targetId,
+    content: text,
+    createdAt: Date.now()
+  };
+
+  const res = await db.collection('pyzs_messages').add({ data: payload });
+
+  return {
+    code: 0,
+    message: {
+      id: res._id,
+      fromOpenid: myOpenid,
+      toOpenid: targetId,
+      fromMe: true,
+      content: text,
+      createdAt: payload.createdAt
+    }
+  };
+}
+
+async function listMyMessages(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_messages');
+
+  const [sentDocs, recvDocs] = await Promise.all([
+    fetchAllWhere(db, 'pyzs_messages', { fromOpenid: myOpenid }, 'createdAt', 'desc'),
+    fetchAllWhere(db, 'pyzs_messages', { toOpenid: myOpenid }, 'createdAt', 'desc')
+  ]);
+
+  const seen = new Set();
+  const merged = [];
+  [...sentDocs, ...recvDocs].forEach((m) => {
+    if (!m || !m._id || seen.has(m._id)) return;
+    if (m.fromOpenid !== myOpenid && m.toOpenid !== myOpenid) return;
+    seen.add(m._id);
+    merged.push(m);
+  });
+
+  merged.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const recent = merged.slice(0, 60);
+
+  const peerIds = Array.from(
+    new Set(recent.map((m) => (m.fromOpenid === myOpenid ? m.toOpenid : m.fromOpenid)))
+  );
+  const profileMap = {};
+  await Promise.all(
+    peerIds.map(async (pid) => {
+      profileMap[pid] = await getPublicProfileByOpenid(db, pid);
+    })
+  );
+
+  const messages = recent.map((m) => {
+    const fromMe = m.fromOpenid === myOpenid;
+    const peerOpenid = fromMe ? m.toOpenid : m.fromOpenid;
+    const peer = profileMap[peerOpenid] || { nickname: '攀岩岩友', avatarUrl: '/images/default-avatar.png' };
+    return {
+      id: m._id,
+      fromMe,
+      peerOpenid,
+      peerNickname: peer.nickname,
+      peerAvatarUrl: peer.avatarUrl,
+      content: m.content || '',
+      createdAt: m.createdAt || 0
+    };
+  });
+
+  return {
+    code: 0,
+    myOpenid,
+    messages
+  };
+}
+
+async function deleteMessage(myOpenid, messageId) {
+  const id = String(messageId || '').trim();
+  if (!id) return { code: 400, message: '缺少留言 ID' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_messages');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_messages').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '留言不存在' };
+  }
+
+  if (!doc || (doc.fromOpenid !== myOpenid && doc.toOpenid !== myOpenid)) {
+    return { code: 403, message: '无权删除该留言' };
+  }
+
+  await db.collection('pyzs_messages').doc(id).remove();
+  return { code: 0 };
+}
+
 async function checkTextSecurity(openid, content, scene = 2) {
   const text = String(content || '').trim();
   if (!text) return { pass: true };
@@ -651,6 +971,7 @@ exports.main = async (event = {}) => {
   }
 
   switch (action) {
+    // 岩圈 / 关注 / 专属 ID（正式版 & 开发版）
     case 'ensureMyId':
       return ensureMyId(myOpenid);
     case 'regenerateMyId':
@@ -669,6 +990,24 @@ exports.main = async (event = {}) => {
       return removeFollower(myOpenid, event.followerOpenid);
     case 'getUserDetail':
       return getUserDetail(myOpenid, event.targetOpenid);
+    // 好友 / 留言（体验版 play 兼容）
+    case 'listFriends':
+      return listFriends(myOpenid);
+    case 'getInviteInfo':
+      return getInviteInfo(myOpenid, event.fromOpenid);
+    case 'acceptInvite':
+      return acceptInvite(myOpenid, event.fromOpenid);
+    case 'removeFriend':
+      return removeFriend(myOpenid, event.friendOpenid);
+    case 'getFriendDetail':
+      return getFriendDetail(myOpenid, event.friendOpenid);
+    case 'sendMessage':
+      return sendMessage(myOpenid, event.toOpenid, event.content);
+    case 'listMyMessages':
+      return listMyMessages(myOpenid);
+    case 'deleteMessage':
+      return deleteMessage(myOpenid, event.messageId);
+    // 公共文本内容安全检测
     case 'checkText': {
       const sec = await checkTextSecurity(myOpenid, event.content, event.scene || 2);
       if (!sec.pass) {
