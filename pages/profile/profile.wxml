@@ -15,16 +15,20 @@
     <view class="ability-grid">
       <view class="ability-box">
         <view class="ability-val">{{profile.boulderLevel}}</view>
-        <view class="ability-lbl">抱石能力</view>
+        <view class="ability-lbl">抱石能力<text wx:if="{{profile.publicFields && !profile.publicFields.boulderLevel}}" class="priv-pill-light">不公开</text></view>
       </view>
       <view class="ability-box">
         <view class="ability-val">{{profile.leadLevel}}</view>
-        <view class="ability-lbl">先锋能力</view>
+        <view class="ability-lbl">先锋能力<text wx:if="{{profile.publicFields && !profile.publicFields.leadLevel}}" class="priv-pill-light">不公开</text></view>
       </view>
       <view class="ability-box">
         <view class="ability-val">{{profile.topRopeLevel}}</view>
-        <view class="ability-lbl">顶绳能力</view>
+        <view class="ability-lbl">顶绳能力<text wx:if="{{profile.publicFields && !profile.publicFields.topRopeLevel}}" class="priv-pill-light">不公开</text></view>
       </view>
+    </view>
+
+    <view class="card-gen-btn" bindtap="generateClimberCard">
+      生成名片
     </view>
   </view>
 
@@ -38,19 +42,19 @@
     <view class="body-grid">
       <view class="body-cell">
         <view class="body-val">{{profile.height ? profile.height + ' cm' : '--'}}</view>
-        <view class="body-lbl">身高</view>
+        <view class="body-lbl">身高<text wx:if="{{profile.publicFields && !profile.publicFields.height}}" class="priv-pill">不公开</text></view>
       </view>
       <view class="body-cell">
         <view class="body-val">{{profile.weight ? profile.weight + ' kg' : '--'}}</view>
-        <view class="body-lbl">体重</view>
+        <view class="body-lbl">体重<text wx:if="{{profile.publicFields && !profile.publicFields.weight}}" class="priv-pill">不公开</text></view>
       </view>
       <view class="body-cell">
         <view class="body-val">{{profile.wingspan ? profile.wingspan + ' cm' : '--'}}</view>
-        <view class="body-lbl">臂展</view>
+        <view class="body-lbl">臂展<text wx:if="{{profile.publicFields && !profile.publicFields.wingspan}}" class="priv-pill">不公开</text></view>
       </view>
       <view class="body-cell body-cell-ape">
         <view class="body-val ape-val">{{apeInfo.display}}</view>
-        <view class="body-lbl">Ape Index</view>
+        <view class="body-lbl">Ape Index<text wx:if="{{profile.publicFields && (!profile.publicFields.height || !profile.publicFields.wingspan)}}" class="priv-pill">不公开</text></view>
       </view>
     </view>
   </view>
@@ -80,16 +84,42 @@
         <view class="career-lbl">最长悬挂</view>
       </view>
     </view>
+
+    <view class="career-note">
+      * 最长悬挂：统计任意抓握方式 20mm 自重悬挂的最长测验记录
+    </view>
   </view>
 
-  <!-- 数据备份与管理 -->
-  <view class="card">
-    <view class="section-head">
-      <view class="section-title">本地数据管理</view>
-    </view>
-    <view class="tool-stack">
-      <button class="btn-secondary" bindtap="exportBackup">复制全部数据备份 (JSON)</button>
-      <button class="btn-danger" bindtap="resetAllData">清空本地全部数据</button>
+  <!-- 隐藏的 Canvas 2D 用于绘制高清岩友名片 -->
+  <canvas
+    type="2d"
+    id="climberCardCanvas"
+    class="hidden-poster-canvas"
+    style="width: 750px; height: {{cardCanvasH}}px;"
+  ></canvas>
+
+  <!-- 岩友名片预览与保存弹窗 -->
+  <view wx:if="{{cardPreviewUrl}}" class="card-modal-mask" bindtap="closeCardModal">
+    <view class="card-modal-box" catchtap="noop">
+      <view class="card-modal-head">
+        <view class="card-modal-title">我的岩友名片</view>
+        <view class="modal-close-btn" bindtap="closeCardModal">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
+      <scroll-view scroll-y="true" class="card-preview-scroll">
+        <image
+          class="card-preview-img"
+          src="{{cardPreviewUrl}}"
+          mode="widthFix"
+          bindtap="previewCardFull"
+        />
+      </scroll-view>
+      <view class="card-modal-actions">
+        <button class="btn-secondary card-btn-sm" bindtap="previewCardFull">查看大图</button>
+        <button class="btn-primary card-btn-lg" bindtap="saveCardToAlbum">保存到相册</button>
+      </view>
     </view>
   </view>
 </view>

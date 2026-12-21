@@ -1,4 +1,5 @@
 const storage = require('../../utils/storage');
+const poster = require('../../utils/poster');
 
 Page({
   data: {
@@ -10,11 +11,16 @@ Page({
       gymCount: 0,
       totalRoutes: 0,
       bestHangStr: '--'
-    }
+    },
+    cardCanvasH: 1060,
+    cardPreviewUrl: ''
   },
 
   onShow() {
     this.loadProfile();
+    storage.syncAllFromCloud().then(() => {
+      this.loadProfile();
+    });
   },
 
   loadProfile() {
@@ -36,28 +42,61 @@ Page({
     wx.navigateTo({ url: '/pages/profile-edit/profile-edit' });
   },
 
-  exportBackup() {
-    const json = JSON.stringify(storage.exportAllData(), null, 2);
-    wx.setClipboardData({
-      data: json,
-      success: () => {
-        wx.showToast({ title: '已复制到剪贴板', icon: 'success' });
+  // ================= 生成岩友名片 =================
+  async generateClimberCard() {
+    wx.showLoading({ title: '正在生成岩友名片...', mask: true });
+    try {
+      const targetH = poster.calcClimberCardHeight(this.data.profile, this.data.apeInfo);
+      if (targetH !== this.data.cardCanvasH) {
+        await new Promise((resolve) => this.setData({ cardCanvasH: targetH }, resolve));
       }
+      const canvas = await new Promise((resolve, reject) => {
+        wx.createSelectorQuery()
+          .in(this)
+          .select('#climberCardCanvas')
+          .fields({ node: true, size: true })
+          .exec((res) => {
+            const node = res && res[0] && res[0].node;
+            if (node) resolve(node);
+            else reject(new Error('无法获取 Canvas 节点'));
+          });
+      });
+
+      const ctx = canvas.getContext('2d');
+      const { width, height, dpr } = await poster.drawClimberCardPoster(canvas, ctx, {
+        profile: this.data.profile,
+        cityText: this.data.cityText,
+        apeInfo: this.data.apeInfo,
+        career: this.data.career
+      });
+      const tempFilePath = await poster.exportCanvasToTempFile(canvas, width, height, dpr);
+
+      this.setData({ cardPreviewUrl: tempFilePath });
+    } catch (err) {
+      console.error('[profile] generateClimberCard failed:', err);
+      wx.hideLoading();
+      wx.showToast({ title: '名片生成失败，请重试', icon: 'none' });
+      return;
+    }
+    wx.hideLoading();
+  },
+
+  async saveCardToAlbum() {
+    if (!this.data.cardPreviewUrl) return;
+    await poster.saveImageToAlbum(this.data.cardPreviewUrl);
+  },
+
+  previewCardFull() {
+    if (!this.data.cardPreviewUrl) return;
+    wx.previewImage({
+      current: this.data.cardPreviewUrl,
+      urls: [this.data.cardPreviewUrl]
     });
   },
 
-  resetAllData() {
-    wx.showModal({
-      title: '清空全部数据',
-      content: '将清空个人档案、日历打卡、计划与指力测验记录，且无法恢复，确认继续？',
-      confirmColor: '#DC2626',
-      success: (res) => {
-        if (res.confirm) {
-          storage.clearAllData();
-          this.loadProfile();
-          wx.showToast({ title: '已重置', icon: 'success' });
-        }
-      }
-    });
+  noop() {},
+
+  closeCardModal() {
+    this.setData({ cardPreviewUrl: '' });
   }
 });

@@ -1,0 +1,7 @@
+{
+  "name": "asrSign",
+  "version": "1.0.0",
+  "description": "签发腾讯云实时语音识别(ASR WebSocket v2)鉴权链接（零外部依赖）",
+  "main": "index.js",
+  "dependencies": {}
+}

@@ -1,8 +1,14 @@
 <view class="page-wrap">
   <!-- 收到好友分享计划的导入弹窗 -->
-  <view wx:if="{{incomingPlan}}" class="modal-mask">
-    <view class="modal-card">
-      <view class="modal-badge">好友约攀邀请</view>
+  <view wx:if="{{incomingPlan}}" class="modal-mask" bindtap="dismissIncomingPlan">
+    <view class="modal-card" catchtap="noop">
+      <view class="modal-head-row">
+        <view class="modal-badge">好友约攀邀请</view>
+        <view class="modal-close-btn" bindtap="dismissIncomingPlan">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
       <view class="modal-title">{{incomingPlan.fromFriend || '岩友'}} 分享了攀岩计划</view>
       <view class="modal-info">
         <view class="info-line"><text class="info-k">日期：</text><text class="info-v">{{incomingPlan.date}}</text></view>
@@ -34,173 +40,278 @@
       <view
         wx:for="{{calendarDays}}"
         wx:key="dateStr"
-        class="day-cell {{item.isCurrentMonth ? '' : 'day-muted'}} {{item.dateStr === selectedDate ? 'day-selected' : ''}} {{item.isToday ? 'day-today' : ''}}"
+        class="day-cell {{item.isCurrentMonth ? '' : 'day-muted'}} {{item.isToday ? 'day-today' : ''}} {{item.dateStr === selectedDate ? 'day-selected' : ''}}"
         data-date="{{item.dateStr}}"
         bindtap="selectDate"
       >
-        <text class="day-num">{{item.day}}</text>
-        <view class="dot-row">
-          <view wx:if="{{item.hasLog}}" class="dot dot-log"></view>
-          <view wx:if="{{item.hasPlan}}" class="dot dot-plan"></view>
+        <view class="day-circle {{item.hasLog && item.hasPlan ? 'day-both' : (item.hasLog ? 'day-has-log' : (item.hasPlan ? 'day-has-plan' : ''))}}">
+          <text class="day-num">{{item.day}}</text>
+          <view wx:if="{{item.hasHangTest}}" class="day-hang-dot"></view>
         </view>
       </view>
     </view>
 
     <view class="legend-row">
-      <view class="legend-item"><view class="dot dot-log"></view><text>已打卡</text></view>
-      <view class="legend-item"><view class="dot dot-plan"></view><text>约攀计划</text></view>
+      <view class="legend-item"><view class="legend-circle legend-log"></view><text>攀岩记录</text></view>
+      <view class="legend-item"><view class="legend-circle legend-plan"></view><text>攀岩计划</text></view>
+      <view class="legend-item"><view class="legend-dot-hang"></view><text>指力测验</text></view>
       <view class="legend-stat">本月打卡 {{monthLogDays}} 天 · {{monthRouteCount}} 条线</view>
     </view>
-  </view>
 
-  <!-- 当天日期头与操作 -->
-  <view class="day-banner">
-    <view class="day-banner-title">{{selectedDate}}</view>
-    <view class="day-banner-actions">
-      <view class="action-pill action-plan" bindtap="togglePlanForm">+ 写计划</view>
-      <view class="action-pill action-log" bindtap="toggleLogForm">+ 记打卡</view>
+    <!-- 一键生成攀岩记录图 -->
+    <view class="export-bar">
+      <view class="export-btn export-btn-week" data-range="week" bindtap="generateTableImage">
+        生成本周记录
+      </view>
+      <view class="export-btn export-btn-month" data-range="month" bindtap="generateTableImage">
+        生成本月记录
+      </view>
     </view>
   </view>
 
-  <!-- ================= 新增/编辑计划表单 ================= -->
-  <view wx:if="{{showPlanForm}}" class="card form-card">
-    <view class="section-head">
-      <view class="section-title">制定 {{selectedDate}} 攀岩计划</view>
-      <text class="close-txt" bindtap="togglePlanForm">收起</text>
-    </view>
+  <!-- 当天日期头与操作（左滑顺滑切出秘密计划 / 秘密打卡） -->
+  <swiper class="day-banner-swiper" duration="260" easing-function="easeOutCubic">
+    <swiper-item class="day-banner-slide">
+      <view class="day-banner day-banner-normal">
+        <view class="day-banner-title">{{selectedDate}}</view>
+        <view class="day-banner-actions">
+          <view class="action-pill action-plan {{canAddPlan ? '' : 'action-disabled'}}" data-secret="0" bindtap="togglePlanForm">+ 计划</view>
+          <view class="action-pill action-log {{canAddLog ? '' : 'action-disabled'}}" data-secret="0" bindtap="toggleLogForm">+ 打卡</view>
+        </view>
+      </view>
+    </swiper-item>
+    <swiper-item class="day-banner-slide">
+      <view class="day-banner day-banner-secret">
+        <view class="day-banner-secret-left">
+          <text class="secret-spark">✦</text>
+          <text class="day-banner-title-secret">{{selectedDate}}</text>
+        </view>
+        <view class="day-banner-actions">
+          <view class="action-pill action-secret-plan {{canAddPlan ? '' : 'action-disabled'}}" data-secret="1" bindtap="togglePlanForm">+ 秘密计划</view>
+          <view class="action-pill action-secret-log {{canAddLog ? '' : 'action-disabled'}}" data-secret="1" bindtap="toggleLogForm">+ 秘密打卡</view>
+        </view>
+      </view>
+    </swiper-item>
+  </swiper>
 
-    <view class="field-group">
-      <text class="field-lbl">计划去的岩馆</text>
-      <input class="text-input" value="{{planForm.gym}}" bindinput="onPlanGymInput" placeholder="输入岩馆名称（如：香蕉攀岩 / 岩时）" />
-      <scroll-view wx:if="{{recentGyms.length > 0}}" scroll-x="true" class="gym-chips" enable-flex="true">
-        <view wx:for="{{recentGyms}}" wx:key="*this" class="gym-chip" data-gym="{{item}}" bindtap="pickPlanGym">{{item}}</view>
+  <!-- ================= 新增/编辑计划弹窗 ================= -->
+  <view wx:if="{{showPlanForm}}" class="modal-mask" bindtap="closeFormModals">
+    <view class="form-modal-card {{planForm.isSecret ? 'form-modal-secret' : ''}}" catchtap="noop">
+      <view class="form-modal-head">
+        <view class="form-modal-title-wrap">
+          <view class="form-modal-title {{planForm.isSecret ? 'form-modal-title-secret' : ''}}">
+            {{planForm.isSecret ? '✦ ' : ''}}{{editingPlanId ? '编辑' : '制定'}} {{editingPlanDate || selectedDate}} {{planForm.isSecret ? '秘密计划' : '攀岩计划'}}
+          </view>
+          <text wx:if="{{planForm.isSecret}}" class="secret-only-pill">仅自己可见</text>
+        </view>
+        <view class="modal-close-btn" bindtap="closeFormModals">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
+
+      <scroll-view scroll-y="true" class="form-modal-body">
+        <view class="field-group">
+          <text class="field-lbl">计划去的岩馆</text>
+          <input class="text-input" value="{{planForm.gym}}" bindinput="onPlanGymInput" placeholder="点选下方岩馆或手动输入" />
+          <view class="gym-chips-wrap">
+            <view
+              wx:for="{{gymOptions}}"
+              wx:key="*this"
+              class="gym-chip {{planForm.gym === item ? 'gym-chip-active' : ''}}"
+              data-gym="{{item}}"
+              bindtap="pickPlanGym"
+            >{{item}}</view>
+          </view>
+        </view>
+
+        <view class="field-group">
+          <text class="field-lbl">预计时间段（时 : 分）</text>
+          <view class="time-range-row">
+            <picker mode="time" value="{{planForm.startTime}}" start="00:00" end="23:59" bindchange="onPlanStartTimeChange" class="time-picker">
+              <view class="time-select-box">
+                <text class="time-select-tag">开始</text>
+                <text class="time-select-val">{{planForm.startTime}} ▾</text>
+              </view>
+            </picker>
+            <text class="time-range-sep">至</text>
+            <picker mode="time" value="{{planForm.endTime}}" start="00:00" end="23:59" bindchange="onPlanEndTimeChange" class="time-picker">
+              <view class="time-select-box">
+                <text class="time-select-tag">结束</text>
+                <text class="time-select-val">{{planForm.endTime}} ▾</text>
+              </view>
+            </picker>
+          </view>
+        </view>
+
+        <view class="field-group field-group-last">
+          <text class="field-lbl">训练目标 / 约攀备注</text>
+          <input class="text-input" value="{{planForm.goal}}" bindinput="onPlanGoalInput" placeholder="例如：主攻蓝线 V4，找搭子拍视频" />
+        </view>
       </scroll-view>
-    </view>
 
-    <view class="field-group">
-      <text class="field-lbl">预计时间段</text>
-      <input class="text-input" value="{{planForm.timeSlot}}" bindinput="onPlanTimeInput" placeholder="例如：19:00 - 21:30" />
+      <view class="form-modal-footer">
+        <button class="btn-secondary form-btn-sm" bindtap="closeFormModals">取消</button>
+        <button class="btn-primary form-btn-lg {{planForm.isSecret ? 'btn-secret' : ''}}" bindtap="submitPlan">{{editingPlanId ? '保存修改' : (planForm.isSecret ? '保存秘密计划' : '保存计划')}}</button>
+      </view>
     </view>
-
-    <view class="field-group">
-      <text class="field-lbl">训练目标 / 约攀备注</text>
-      <input class="text-input" value="{{planForm.goal}}" bindinput="onPlanGoalInput" placeholder="例如：主攻蓝线 V4，找搭子拍视频" />
-    </view>
-
-    <button class="btn-primary" bindtap="submitPlan">保存当天计划</button>
   </view>
 
-  <!-- ================= 新增打卡表单 ================= -->
-  <view wx:if="{{showLogForm}}" class="card form-card">
-    <view class="section-head">
-      <view class="section-title">记录 {{selectedDate}} 攀爬打卡</view>
-      <text class="close-txt" bindtap="toggleLogForm">收起</text>
-    </view>
+  <!-- ================= 新增/编辑打卡弹窗 ================= -->
+  <view wx:if="{{showLogForm}}" class="modal-mask" bindtap="closeFormModals">
+    <view class="form-modal-card form-modal-card-tall {{logForm.isSecret ? 'form-modal-secret' : ''}}" catchtap="noop">
+      <view class="form-modal-head">
+        <view class="form-modal-title-wrap">
+          <view class="form-modal-title {{logForm.isSecret ? 'form-modal-title-secret' : ''}}">
+            {{logForm.isSecret ? '✦ ' : ''}}{{editingLogId ? '编辑' : '记录'}} {{editingLogDate || selectedDate}} {{logForm.isSecret ? '秘密打卡' : '攀爬打卡'}}
+          </view>
+          <text wx:if="{{logForm.isSecret}}" class="secret-only-pill">仅自己可见</text>
+        </view>
+        <view class="modal-close-btn" bindtap="closeFormModals">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
 
-    <view class="field-group">
-      <text class="field-lbl">打卡岩馆</text>
-      <input class="text-input" value="{{logForm.gym}}" bindinput="onLogGymInput" placeholder="输入今天去的岩馆" />
-      <scroll-view wx:if="{{recentGyms.length > 0}}" scroll-x="true" class="gym-chips" enable-flex="true">
-        <view wx:for="{{recentGyms}}" wx:key="*this" class="gym-chip" data-gym="{{item}}" bindtap="pickLogGym">{{item}}</view>
+      <scroll-view scroll-y="true" class="form-modal-body form-modal-body-tall">
+        <view class="field-group">
+          <text class="field-lbl">打卡岩馆</text>
+          <input class="text-input" value="{{logForm.gym}}" bindinput="onLogGymInput" placeholder="点选下方岩馆或手动输入" />
+          <view class="gym-chips-wrap">
+            <view
+              wx:for="{{gymOptions}}"
+              wx:key="*this"
+              class="gym-chip {{logForm.gym === item ? 'gym-chip-active' : ''}}"
+              data-gym="{{item}}"
+              bindtap="pickLogGym"
+            >{{item}}</view>
+          </view>
+        </view>
+
+        <!-- 添加线路子区块 -->
+        <view class="route-builder">
+          <view class="field-lbl">添加爬过的线路（选择线路颜色与难度）</view>
+
+          <view class="color-palette">
+            <view
+              wx:for="{{holdColors}}"
+              wx:key="name"
+              class="color-swatch {{draftRoute.colorName === item.name ? 'swatch-active' : ''}}"
+              style="background-color: {{item.hex}}; border-color: {{item.border}};"
+              data-idx="{{index}}"
+              bindtap="selectRouteColor"
+            >
+              <text wx:if="{{draftRoute.colorName === item.name}}" style="color: {{item.text}}; font-size: 22rpx;">✓</text>
+            </view>
+          </view>
+
+          <view class="route-inputs">
+            <picker mode="selector" range="{{allGrades}}" value="{{draftGradeIndex}}" bindchange="onDraftGradeChange" class="route-picker">
+              <view class="select-box">{{draftRoute.grade}} ▾</view>
+            </picker>
+            <picker mode="selector" range="{{routeStatuses}}" value="{{draftStatusIndex}}" bindchange="onDraftStatusChange" class="route-picker">
+              <view class="select-box">{{draftRoute.status}} ▾</view>
+            </picker>
+            <view class="add-route-btn" bindtap="addRouteToDraft">+ 添加线路</view>
+          </view>
+
+          <!-- 已添加的线路列表 -->
+          <view wx:if="{{logForm.routes.length > 0}}" class="draft-routes">
+            <view wx:for="{{logForm.routes}}" wx:key="id" class="route-tag-item">
+              <view class="route-color-dot" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
+              <text class="route-tag-text">{{item.colorName}} · {{item.grade}} · {{item.status}}</text>
+              <text class="route-del" data-id="{{item.id}}" bindtap="removeDraftRoute">×</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 图片上传 -->
+        <view class="field-group">
+          <text class="field-lbl">上传线路图 / 打卡照（最多 6 张）</text>
+          <view class="img-grid">
+            <view wx:for="{{logForm.images}}" wx:key="*this" class="img-thumb-wrap">
+              <image class="img-thumb" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewDraftImage" />
+              <view class="img-remove" data-idx="{{index}}" bindtap="removeDraftImage">×</view>
+            </view>
+            <view wx:if="{{logForm.images.length < 6}}" class="img-add-box" bindtap="chooseImages">
+              <text class="img-add-plus">+</text>
+              <text class="img-add-txt">添加图片</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="field-group field-group-last">
+          <text class="field-lbl">攀爬笔记</text>
+          <textarea class="textarea-input" value="{{logForm.notes}}" bindinput="onLogNotesInput" placeholder="记录今天的体感、Beta 突破或发力心得..." maxlength="240" />
+        </view>
       </scroll-view>
-    </view>
 
-    <!-- 添加线路子区块 -->
-    <view class="route-builder">
-      <view class="field-lbl">添加爬过的线路（选择线路颜色与难度）</view>
-
-      <view class="color-palette">
-        <view
-          wx:for="{{holdColors}}"
-          wx:key="name"
-          class="color-swatch {{draftRoute.colorName === item.name ? 'swatch-active' : ''}}"
-          style="background-color: {{item.hex}}; border-color: {{item.border}};"
-          data-idx="{{index}}"
-          bindtap="selectRouteColor"
-        >
-          <text wx:if="{{draftRoute.colorName === item.name}}" style="color: {{item.text}}; font-size: 22rpx;">✓</text>
-        </view>
-      </view>
-
-      <view class="route-inputs">
-        <picker mode="selector" range="{{allGrades}}" value="{{draftGradeIndex}}" bindchange="onDraftGradeChange" class="route-picker">
-          <view class="select-box">{{draftRoute.grade}} ▾</view>
-        </picker>
-        <picker mode="selector" range="{{routeStatuses}}" value="{{draftStatusIndex}}" bindchange="onDraftStatusChange" class="route-picker">
-          <view class="select-box">{{draftRoute.status}} ▾</view>
-        </picker>
-        <view class="add-route-btn" bindtap="addRouteToDraft">+ 添加线路</view>
-      </view>
-
-      <!-- 已添加的线路列表 -->
-      <view wx:if="{{logForm.routes.length > 0}}" class="draft-routes">
-        <view wx:for="{{logForm.routes}}" wx:key="id" class="route-tag-item">
-          <view class="route-color-dot" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
-          <text class="route-tag-text">{{item.colorName}} · {{item.grade}} · {{item.status}}</text>
-          <text class="route-del" data-id="{{item.id}}" bindtap="removeDraftRoute">×</text>
-        </view>
+      <view class="form-modal-footer">
+        <button class="btn-secondary form-btn-sm" bindtap="closeFormModals">取消</button>
+        <button class="btn-primary form-btn-lg {{logForm.isSecret ? 'btn-secret' : ''}}" bindtap="submitLog">{{editingLogId ? '保存修改' : (logForm.isSecret ? '保存秘密打卡' : '保存本次打卡')}}</button>
       </view>
     </view>
-
-    <!-- 图片上传 -->
-    <view class="field-group">
-      <text class="field-lbl">上传线路图 / 打卡照（最多 6 张）</text>
-      <view class="img-grid">
-        <view wx:for="{{logForm.images}}" wx:key="*this" class="img-thumb-wrap">
-          <image class="img-thumb" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewDraftImage" />
-          <view class="img-remove" data-idx="{{index}}" bindtap="removeDraftImage">×</view>
-        </view>
-        <view wx:if="{{logForm.images.length < 6}}" class="img-add-box" bindtap="chooseImages">
-          <text class="img-add-plus">+</text>
-          <text class="img-add-txt">添加图片</text>
-        </view>
-      </view>
-    </view>
-
-    <view class="field-group">
-      <text class="field-lbl">攀爬笔记</text>
-      <textarea class="textarea-input" value="{{logForm.notes}}" bindinput="onLogNotesInput" placeholder="记录今天的体感、Beta 突破或发力心得..." maxlength="240" />
-    </view>
-
-    <button class="btn-primary" bindtap="submitLog">保存本次打卡</button>
   </view>
 
-  <!-- ================= 当天计划展示 ================= -->
-  <view class="card">
+  <!-- ================= 今日计划展示（历史日期不展示计划模块） ================= -->
+  <view wx:if="{{canAddPlan}}" class="card">
     <view class="section-head">
-      <view class="section-title">当天攀岩计划</view>
+      <view class="section-title">今日计划</view>
       <view class="section-sub">{{dayPlans.length}} 条</view>
     </view>
 
-    <view wx:if="{{dayPlans.length === 0}}" class="empty-inline">当天暂无计划，可点击右上角「+ 写计划」</view>
+    <view wx:if="{{dayPlans.length === 0}}" class="empty-inline">今日暂无计划，可点击右上角「+ 计划」</view>
 
-    <view wx:for="{{dayPlans}}" wx:key="id" class="plan-card-item">
+    <view wx:for="{{dayPlans}}" wx:key="id" class="plan-card-item {{item.isSecret ? 'plan-card-secret' : ''}}">
       <view class="plan-top">
-        <view class="plan-gym">{{item.gym}}</view>
-        <text class="badge badge-cyan">{{item.timeSlot}}</text>
+        <view class="log-gym-wrap">
+          <view class="plan-gym">{{item.gym}}</view>
+          <text wx:if="{{item.isSecret}}" class="secret-tag">✦ 秘密</text>
+        </view>
+        <text class="badge {{item.isSecret ? 'badge-secret' : 'badge-cyan'}}">{{item.timeSlot}}</text>
       </view>
       <view wx:if="{{item.goal}}" class="plan-goal">{{item.goal}}</view>
       <view wx:if="{{item.fromFriend}}" class="plan-from">来自好友 {{item.fromFriend}} 的分享</view>
-      <view class="plan-footer">
-        <button class="share-mini-btn" open-type="share" data-plan="{{item}}">分享给微信好友</button>
-        <text class="del-link" data-id="{{item.id}}" bindtap="deletePlan">删除</text>
+      <view class="plan-footer {{item.isSecret ? 'plan-footer-secret' : ''}}">
+        <button wx:if="{{!item.isSecret}}" class="share-mini-btn" open-type="share" data-plan="{{item}}">分享给微信好友</button>
+        <text wx:else class="secret-private-hint">✦ 仅自己可见 · 好友不可见</text>
+        <view class="log-entry-actions">
+          <text class="edit-link {{item.isSecret ? 'edit-link-secret' : ''}}" data-id="{{item.id}}" bindtap="editPlan">编辑</text>
+          <text class="del-link" data-id="{{item.id}}" bindtap="deletePlan">删除</text>
+        </view>
       </view>
     </view>
   </view>
 
-  <!-- ================= 当天打卡记录展示 ================= -->
+  <!-- ================= 今日打卡记录展示 ================= -->
   <view class="card">
     <view class="section-head">
-      <view class="section-title">当天攀爬打卡</view>
+      <view class="section-title">今日打卡</view>
       <view class="section-sub">{{dayLogs.length}} 场</view>
     </view>
 
-    <view wx:if="{{dayLogs.length === 0}}" class="empty-inline">当天暂无攀爬记录，爬完记得来打卡！</view>
+    <view wx:if="{{dayLogs.length === 0}}" class="empty-inline">今日暂无攀爬记录，爬完记得来打卡！</view>
 
-    <view wx:for="{{dayLogs}}" wx:key="id" class="log-entry">
+    <view wx:for="{{dayLogs}}" wx:key="id" class="log-entry {{item.isSecret ? 'log-entry-secret' : ''}}">
       <view class="log-entry-head">
-        <view class="log-gym">{{item.gym}}</view>
-        <text class="del-link" data-id="{{item.id}}" bindtap="deleteLog">删除</text>
+        <view class="log-gym-wrap">
+          <view class="log-gym">{{item.gym}}</view>
+          <text wx:if="{{item.isSecret}}" class="secret-tag">✦ 秘密</text>
+          <text wx:if="{{item.fromPlanId}}" class="auto-log-tag">自动打卡</text>
+        </view>
+        <view class="log-entry-actions">
+          <text class="edit-link {{item.isSecret ? 'edit-link-secret' : ''}}" data-id="{{item.id}}" bindtap="editLog">编辑</text>
+          <text class="del-link" data-id="{{item.id}}" bindtap="deleteLog">删除</text>
+        </view>
+      </view>
+
+      <view
+        wx:if="{{item.routes.length === 0 && item.images.length === 0 && !item.notes}}"
+        class="log-pending-tip"
+        data-id="{{item.id}}"
+        bindtap="editLog"
+      >
+        暂无线路与笔记 · 点击补充详情
       </view>
 
       <view wx:if="{{item.routes.length > 0}}" class="route-pill-list">
@@ -224,7 +335,67 @@
         />
       </view>
 
-      <view wx:if="{{item.notes}}" class="log-notes-box">{{item.notes}}</view>
+      <view
+        wx:if="{{item.notes}}"
+        class="log-notes-box {{item.fromPlanId && item.routes.length === 0 ? 'log-notes-auto' : ''}}"
+        data-id="{{item.id}}"
+        bindtap="editLog"
+      >{{item.notes}}</view>
+    </view>
+  </view>
+
+  <!-- ================= 当日指力测验记录展示 ================= -->
+  <view wx:if="{{dayHangTests.length > 0}}" class="card">
+    <view class="section-head">
+      <view class="section-title">指力测验记录</view>
+      <view class="section-sub">{{dayHangTests.length}} 次</view>
+    </view>
+
+    <view wx:for="{{dayHangTests}}" wx:key="id" class="cal-hang-row">
+      <view class="cal-hang-left">
+        <view class="cal-hang-grip">{{item.grip}}</view>
+        <view class="cal-hang-meta">
+          <text class="badge badge-slate">{{item.load}}</text>
+          <text class="badge badge-cyan">{{item.triggerMode}}</text>
+        </view>
+      </view>
+      <view class="cal-hang-right">
+        <view class="cal-hang-dur">{{item.durationSec}}s</view>
+        <text class="del-link" data-id="{{item.id}}" bindtap="deleteDayHangTest">删除</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 隐藏的 Canvas 2D 用于绘制高清表格图 -->
+  <canvas
+    type="2d"
+    id="logTableCanvas"
+    class="hidden-poster-canvas"
+    style="width: {{posterCanvasW}}px; height: {{posterCanvasH}}px;"
+  ></canvas>
+
+  <!-- 表格图预览与保存弹窗 -->
+  <view wx:if="{{posterPreviewUrl}}" class="modal-mask" bindtap="closePosterModal">
+    <view class="poster-modal-card" catchtap="noop">
+      <view class="poster-modal-head">
+        <view class="poster-modal-title">{{posterTitle}}</view>
+        <view class="modal-close-btn" bindtap="closePosterModal">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
+      <scroll-view scroll-y="true" class="poster-scroll">
+        <image
+          class="poster-preview-img"
+          src="{{posterPreviewUrl}}"
+          mode="widthFix"
+          bindtap="previewPosterFull"
+        />
+      </scroll-view>
+      <view class="poster-modal-actions">
+        <button class="btn-secondary poster-btn-sm" bindtap="previewPosterFull">查看大图</button>
+        <button class="btn-primary poster-btn-lg" bindtap="savePosterToAlbum">保存到相册</button>
+      </view>
     </view>
   </view>
 </view>

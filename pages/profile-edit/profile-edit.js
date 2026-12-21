@@ -1,4 +1,6 @@
 const storage = require('../../utils/storage');
+const cloud = require('../../utils/cloud');
+const social = require('../../utils/social');
 
 Page({
   data: {
@@ -16,12 +18,16 @@ Page({
       topRopeLevel: '5.11a',
       height: '',
       weight: '',
-      wingspan: ''
+      wingspan: '',
+      publicFields: { ...storage.DEFAULT_PUBLIC_FIELDS }
     },
     apeInfo: { display: '--', label: '未计算' }
   },
 
-  onLoad() {
+  async onLoad() {
+    if (!storage.getSyncStatus().synced) {
+      await storage.syncAllFromCloud();
+    }
     const p = storage.getProfile();
     const bIdx = Math.max(0, storage.BOULDER_GRADES.indexOf(p.boulderLevel));
     const lIdx = Math.max(0, storage.ROUTE_GRADES.indexOf(p.leadLevel));
@@ -36,19 +42,23 @@ Page({
     });
   },
 
-  onChooseAvatar(e) {
+  async onChooseAvatar(e) {
     const tempUrl = e.detail && e.detail.avatarUrl;
     if (!tempUrl) return;
-    const fs = wx.getFileSystemManager();
-    fs.saveFile({
-      tempFilePath: tempUrl,
-      success: (res) => {
-        this.setData({ 'form.avatarUrl': res.savedFilePath });
-      },
-      fail: () => {
-        this.setData({ 'form.avatarUrl': tempUrl });
-      }
-    });
+    wx.showLoading({ title: '上传至云存储...', mask: true });
+    let errText = '';
+    try {
+      const uploadedUrl = await cloud.uploadImage(tempUrl, 'avatars');
+      this.setData({ 'form.avatarUrl': uploadedUrl });
+    } catch (err) {
+      console.error('[profile-edit] upload avatar failed:', err);
+      errText = cloud.formatCloudError(err, '头像上传云存储失败');
+    } finally {
+      wx.hideLoading();
+    }
+    if (errText) {
+      wx.showToast({ title: errText, icon: 'none', duration: 3000 });
+    }
   },
 
   onNicknameInput(e) {
@@ -94,15 +104,43 @@ Page({
     });
   },
 
-  saveProfile() {
+  togglePublicField(e) {
+    const field = e.currentTarget.dataset.field;
+    if (!field) return;
+    const cur = (this.data.form && this.data.form.publicFields) || { ...storage.DEFAULT_PUBLIC_FIELDS };
+    const nextVal = !(cur[field] !== false);
+    this.setData({
+      [`form.publicFields.${field}`]: nextVal
+    });
+  },
+
+  async saveProfile() {
     const form = { ...this.data.form };
     if (!form.nickname || !form.nickname.trim()) {
       form.nickname = '攀岩之神';
     }
-    storage.saveProfile(form);
-    wx.showToast({ title: '资料已保存', icon: 'success' });
-    setTimeout(() => {
-      wx.navigateBack();
-    }, 500);
+    wx.showLoading({ title: '保存到云端...', mask: true });
+    let saved = false;
+    let errText = '';
+    try {
+      await social.checkText(form.nickname, 1);
+      await storage.saveProfile(form);
+      saved = true;
+    } catch (err) {
+      console.error('[profile-edit] saveProfile failed:', err);
+      errText = (err && err.message && err.message.includes('违规'))
+        ? err.message
+        : cloud.formatCloudError(err, '云端保存失败，请检查网络');
+    } finally {
+      wx.hideLoading();
+    }
+    if (saved) {
+      wx.showToast({ title: '资料已存云端', icon: 'success' });
+      setTimeout(() => {
+        wx.navigateBack();
+      }, 450);
+    } else {
+      wx.showToast({ title: errText, icon: 'none' });
+    }
   }
 });

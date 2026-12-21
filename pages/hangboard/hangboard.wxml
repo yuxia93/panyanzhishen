@@ -5,21 +5,23 @@
       间歇计时
     </view>
     <view class="seg-item {{mode === 'test' ? 'seg-active' : ''}}" data-mode="test" bindtap="switchMode">
-      指力测验 (语音)
+      指力测验
     </view>
   </view>
 
   <!-- ================= 模式 A：自定义间歇计时 ================= -->
   <block wx:if="{{mode === 'timer'}}">
     <!-- 经典预设 -->
-    <scroll-view scroll-x="true" class="preset-scroll" enable-flex="true">
-      <view
-        wx:for="{{presets}}"
-        wx:key="id"
-        class="preset-pill {{activePresetId === item.id ? 'preset-pill-active' : ''}}"
-        data-id="{{item.id}}"
-        bindtap="selectPreset"
-      >{{item.name}}</view>
+    <scroll-view scroll-x="true" class="preset-scroll">
+      <view class="preset-track">
+        <view
+          wx:for="{{presets}}"
+          wx:key="id"
+          class="preset-pill {{activePresetId === item.id ? 'preset-pill-active' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="selectPreset"
+        >{{item.name}}</view>
+      </view>
     </scroll-view>
 
     <!-- 主计时舞台 -->
@@ -29,9 +31,6 @@
         <view class="sound-toggles">
           <view class="mini-toggle {{soundOn ? 'mini-toggle-on' : ''}}" bindtap="toggleSound">
             {{soundOn ? '读秒音 开' : '读秒音 关'}}
-          </view>
-          <view class="mini-toggle {{vibrateOn ? 'mini-toggle-on' : ''}}" bindtap="toggleVibrate">
-            {{vibrateOn ? '震动 开' : '震动 关'}}
           </view>
         </view>
       </view>
@@ -132,7 +131,7 @@
         <view class="picker-col">
           <text class="field-lbl">悬挂握法</text>
           <picker mode="selector" range="{{gripTypes}}" value="{{gripIndex}}" bindchange="onGripChange">
-            <view class="select-box">{{selectedGrip}} ▾</view>
+            <view class="select-box {{selectedGrip ? '' : 'select-box-placeholder'}}">{{selectedGrip || '请选择悬挂握法'}} ▾</view>
           </picker>
         </view>
         <view class="picker-col-sm">
@@ -144,10 +143,10 @@
       </view>
 
       <input
-        class="custom-grip-input"
+        class="custom-grip-input {{customGrip ? 'custom-grip-active' : ''}}"
         value="{{customGrip}}"
         bindinput="onCustomGripInput"
-        placeholder="或手动输入自定义悬挂方式（如：18mm 四指开放）"
+        placeholder="或手动输入自定义悬挂方式（如：20mm 四指开放）"
       />
     </view>
 
@@ -155,23 +154,31 @@
     <view class="stage stage-test-{{testState}}" bindtap="onStageTap">
       <view class="stage-top">
         <view class="stage-badge">{{testStateLabel}}</view>
-        <view class="voice-pill {{testState === 'ready' || testState === 'running' ? 'voice-pill-live' : ''}}">
-          {{testState === 'ready' || testState === 'running' ? '语音监听已激活' : '语音待命'}}
+        <view class="voice-pill voice-pill-{{voiceStatus}}">
+          {{voiceBadgeText}}
         </view>
       </view>
 
-      <view class="stage-digits">{{testElapsedDisplay}}<text class="digit-unit">s</text></view>
+      <view class="stage-test-body {{gripImage ? 'stage-test-body-split' : ''}}">
+        <view wx:if="{{gripImage}}" class="stage-grip-aside">
+          <image class="stage-grip-img" src="{{gripImage}}" mode="aspectFit" />
+          <text class="stage-grip-label">{{gripImageLabel}}</text>
+        </view>
 
-      <view class="voice-status-box">
-        <view class="voice-hint">{{voiceHint}}</view>
-        <view wx:if="{{lastTranscript}}" class="voice-transcript">识别到：「{{lastTranscript}}」</view>
+        <view class="stage-test-main">
+          <view class="stage-digits {{gripImage ? 'stage-digits-compact' : ''}}">{{testElapsedDisplay}}<text class="digit-unit">s</text></view>
+          <view wx:if="{{voiceHint || lastTranscript}}" class="voice-status-box">
+            <view wx:if="{{voiceHint}}" class="voice-hint">{{voiceHint}}</view>
+            <view wx:if="{{lastTranscript}}" class="voice-transcript">识别到：「{{lastTranscript}}」</view>
+          </view>
+        </view>
       </view>
     </view>
 
     <!-- 测验控制栏 -->
     <view class="btn-row">
       <button wx:if="{{testState === 'idle' || testState === 'finished'}}" class="btn-primary btn-flex-2" bindtap="enterTestReady">
-        点击准备（开启语音控制）
+        点击准备
       </button>
       <button wx:if="{{testState === 'ready'}}" class="btn-primary btn-flex-2" bindtap="manualStartTest">
         手动开始计时
@@ -179,27 +186,30 @@
       <button wx:if="{{testState === 'running'}}" class="btn-danger btn-flex-2" bindtap="manualStopTest">
         停止并记录成绩
       </button>
+      <button wx:if="{{voiceStatus === 'denied' && (testState === 'ready' || testState === 'running')}}" class="btn-secondary btn-flex-1" bindtap="openMicSetting">
+        开麦克风
+      </button>
       <button wx:if="{{testState !== 'idle'}}" class="btn-outline btn-flex-1" bindtap="cancelTest">
         取消
       </button>
     </view>
 
-    <!-- 模拟器/离线调试快捷触发条（方便在未绑定插件时体验语音指令流） -->
-    <view wx:if="{{testState === 'ready' || testState === 'running'}}" class="sim-bar">
-      <text class="sim-label">快捷口令模拟：</text>
-      <view class="sim-chip" data-word="开始" bindtap="simulateVoice">喊「开始」</view>
-      <view class="sim-chip" data-word="停" bindtap="simulateVoice">喊「停 / 结束」</view>
+    <!-- 仅在微信开发者工具中显示的调试快捷模拟条，真机线上自动隐藏 -->
+    <view wx:if="{{isDevtools && (testState === 'ready' || testState === 'running')}}" class="sim-bar">
+      <text class="sim-label">开发工具口令模拟：</text>
+      <view class="sim-chip" data-word="开始" bindtap="simulateVoice">模拟「开始」</view>
+      <view class="sim-chip" data-word="停" bindtap="simulateVoice">模拟「停 / 结束」</view>
     </view>
 
-    <!-- 测验历史记录 -->
+    <!-- 测验历史记录（仅展示最近 10 条） -->
     <view class="card">
       <view class="section-head">
         <view class="section-title">指力测验记录</view>
-        <view class="section-sub">共 {{hangTests.length}} 条</view>
+        <view class="section-sub">{{hangTestsTotal > 10 ? ('最近 10 条 / 共 ' + hangTestsTotal + ' 条') : ('共 ' + hangTestsTotal + ' 条')}}</view>
       </view>
 
       <view wx:if="{{hangTests.length === 0}}" class="empty-box">
-        还没有指力测验记录，点击上方「准备」开始你的第一次测试吧！
+        还没有指力测验记录，点击上方「点击准备」开始你的第一次测试吧！
       </view>
 
       <view wx:for="{{hangTests}}" wx:key="id" class="test-row">
@@ -215,6 +225,10 @@
           <view class="test-dur">{{item.durationSec}}s</view>
           <text class="del-txt" data-id="{{item.id}}" bindtap="deleteTest">删除</text>
         </view>
+      </view>
+
+      <view wx:if="{{hangTestsTotal > 10}}" class="more-history-tip" bindtap="goToCalendar">
+        其余历史记录可在「攀岩日历」对应日期查看 ›
       </view>
     </view>
   </block>

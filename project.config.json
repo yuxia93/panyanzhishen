@@ -1,5 +1,6 @@
 {
   "description": "攀岩之神 - 攀岩日常训练助手微信小程序",
+  "cloudfunctionRoot": "cloudfunctions/",
   "packOptions": {
     "ignore": [
       {
@@ -14,10 +15,10 @@
     "include": []
   },
   "setting": {
-    "es6": false,
+    "es6": true,
     "postcss": true,
     "minified": true,
-    "enhance": false,
+    "enhance": true,
     "urlCheck": false,
     "compileHotReLoad": true,
     "babelSetting": {

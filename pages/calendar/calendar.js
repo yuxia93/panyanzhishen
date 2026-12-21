@@ -1,6 +1,50 @@
 const storage = require('../../utils/storage');
+const cloud = require('../../utils/cloud');
+const poster = require('../../utils/poster');
+const social = require('../../utils/social');
 
 const ALL_GRADES = [...storage.BOULDER_GRADES, ...storage.ROUTE_GRADES];
+
+function createEmptyPlanForm(isSecret = false) {
+  return {
+    id: '',
+    _id: '',
+    fromFriend: '',
+    isSecret: Boolean(isSecret),
+    gym: '',
+    startTime: '19:00',
+    endTime: '21:30',
+    timeSlot: '19:00 - 21:30',
+    goal: ''
+  };
+}
+
+function createEmptyLogForm(isSecret = false) {
+  return {
+    id: '',
+    _id: '',
+    fromPlanId: '',
+    isSecret: Boolean(isSecret),
+    gym: '',
+    routes: [],
+    images: [],
+    notes: ''
+  };
+}
+
+function parsePlanTimeSlot(slot) {
+  const match = String(slot || '').match(/(\d{1,2}):(\d{2})\s*[-~至—]\s*(\d{1,2}):(\d{2})/);
+  if (!match) {
+    return { startTime: '19:00', endTime: '21:30' };
+  }
+  const pad = (v) => String(v).padStart(2, '0');
+  const startTime = `${pad(match[1])}:${match[2]}`;
+  const endTime = `${pad(match[3])}:${match[4]}`;
+  if (endTime <= startTime) {
+    return { startTime: '19:00', endTime: '21:30' };
+  }
+  return { startTime, endTime };
+}
 
 Page({
   data: {
@@ -15,16 +59,17 @@ Page({
 
     dayPlans: [],
     dayLogs: [],
-    recentGyms: [],
+    dayHangTests: [],
+    gymOptions: storage.PRESET_GYMS,
 
     showPlanForm: false,
     showLogForm: false,
+    canAddPlan: true,
+    canAddLog: true,
 
-    planForm: {
-      gym: '',
-      timeSlot: '19:00 - 21:30',
-      goal: ''
-    },
+    planForm: createEmptyPlanForm(),
+    editingPlanId: '',
+    editingPlanDate: '',
 
     holdColors: storage.HOLD_COLORS,
     allGrades: ALL_GRADES,
@@ -39,14 +84,19 @@ Page({
       status: storage.ROUTE_STATUSES[1]
     },
 
-    logForm: {
-      gym: '',
-      routes: [],
-      images: [],
-      notes: ''
-    },
+    logForm: createEmptyLogForm(false),
+    editingLogId: '',
+    editingLogDate: '',
+    editingOriginalImages: [],
+    draftNewUploadedImages: [],
 
-    incomingPlan: null
+    incomingPlan: null,
+
+    // 表格图生成与预览状态
+    posterCanvasW: 750,
+    posterCanvasH: 900,
+    posterPreviewUrl: '',
+    posterTitle: ''
   },
 
   onLoad(options) {
@@ -59,6 +109,18 @@ Page({
       selectedDate: todayStr
     });
 
+    // 解析从微信提醒通知点击进入的日期参数
+    if (options && options.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)) {
+      const [y, m] = options.date.split('-').map(Number);
+      this.setData({
+        year: y || now.getFullYear(),
+        month: m || now.getMonth() + 1,
+        selectedDate: options.date,
+        canAddPlan: options.date >= todayStr,
+        canAddLog: options.date <= todayStr
+      });
+    }
+
     // 解析好友分享的攀岩计划参数
     if (options && options.sharePlan) {
       try {
@@ -69,6 +131,8 @@ Page({
             year: y || now.getFullYear(),
             month: m || now.getMonth() + 1,
             selectedDate: decoded.date,
+            canAddPlan: decoded.date >= todayStr,
+            canAddLog: decoded.date <= todayStr,
             incomingPlan: decoded
           });
         }
@@ -80,18 +144,46 @@ Page({
 
   onShow() {
     this.refreshAll();
+    storage.syncAllFromCloud().then(async (ok) => {
+      if (ok) {
+        this.refreshAll();
+      } else {
+        const converted = await storage.autoConvertExpiredPlans();
+        if (converted > 0) this.refreshAll();
+      }
+    });
   },
 
   refreshAll() {
     this.buildCalendar();
     this.loadSelectedDay();
-    this.setData({ recentGyms: storage.getRecentGyms() });
+    this.syncDatePermissions();
+    const mergedGyms = [...storage.PRESET_GYMS];
+    storage.getRecentGyms().forEach((g) => {
+      if (g && !mergedGyms.includes(g)) mergedGyms.push(g);
+    });
+    this.setData({ gymOptions: mergedGyms });
+  },
+
+  syncDatePermissions() {
+    const todayStr = storage.formatDate();
+    const sel = this.data.selectedDate || todayStr;
+    const canAddPlan = sel >= todayStr;
+    const canAddLog = sel <= todayStr;
+    const patch = { todayStr, canAddPlan, canAddLog };
+    if (!canAddPlan && this.data.showPlanForm) patch.showPlanForm = false;
+    if (!canAddLog && this.data.showLogForm) patch.showLogForm = false;
+    this.setData(patch);
   },
 
   buildCalendar() {
     const { year, month, todayStr } = this.data;
     const logsMap = storage.getAllCalendarLogs();
     const plansMap = storage.getAllCalendarPlans();
+    const hangDateSet = {};
+    storage.getHangTests().forEach((t) => {
+      if (t && t.date) hangDateSet[t.date] = true;
+    });
 
     const firstDay = new Date(year, month - 1, 1);
     const startWeekday = (firstDay.getDay() + 6) % 7; // Monday = 0
@@ -110,7 +202,8 @@ Page({
         isCurrentMonth: false,
         isToday: ds === todayStr,
         hasLog: (logsMap[ds] || []).length > 0,
-        hasPlan: (plansMap[ds] || []).length > 0
+        hasPlan: (plansMap[ds] || []).length > 0,
+        hasHangTest: !!hangDateSet[ds]
       });
     }
 
@@ -131,7 +224,8 @@ Page({
         isCurrentMonth: true,
         isToday: ds === todayStr,
         hasLog: dayLogs.length > 0,
-        hasPlan: (plansMap[ds] || []).length > 0
+        hasPlan: (plansMap[ds] || []).length > 0,
+        hasHangTest: !!hangDateSet[ds]
       });
     }
 
@@ -147,7 +241,8 @@ Page({
         isCurrentMonth: false,
         isToday: ds === todayStr,
         hasLog: (logsMap[ds] || []).length > 0,
-        hasPlan: (plansMap[ds] || []).length > 0
+        hasPlan: (plansMap[ds] || []).length > 0,
+        hasHangTest: !!hangDateSet[ds]
       });
     }
 
@@ -162,7 +257,28 @@ Page({
     const ds = this.data.selectedDate;
     this.setData({
       dayPlans: storage.getPlansByDate(ds),
-      dayLogs: storage.getLogsByDate(ds)
+      dayLogs: storage.getLogsByDate(ds),
+      dayHangTests: storage.getHangTestsByDate(ds)
+    });
+  },
+
+  deleteDayHangTest(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({
+      title: '删除测验记录',
+      content: '确认从云端删除这条指力测验记录吗？',
+      success: async (res) => {
+        if (res.confirm) {
+          try {
+            await storage.deleteHangTest(id);
+            this.refreshAll();
+            wx.showToast({ title: '已删除', icon: 'success' });
+          } catch (err) {
+            console.error('[calendar] deleteHangTest failed:', err);
+            wx.showToast({ title: '云端删除失败', icon: 'none' });
+          }
+        }
+      }
     });
   },
 
@@ -211,10 +327,67 @@ Page({
   },
 
   // ================= 攀岩计划 =================
-  togglePlanForm() {
+  noop() {},
+
+  closeFormModals() {
+    // 取消编辑/新建时，仅清理本次尚未保存的新上传云图，绝不误删原记录已有云图
+    if (this.data.draftNewUploadedImages.length > 0) {
+      cloud.deleteCloudFiles(this.data.draftNewUploadedImages);
+    }
     this.setData({
-      showPlanForm: !this.data.showPlanForm,
-      showLogForm: false
+      showPlanForm: false,
+      showLogForm: false,
+      editingPlanId: '',
+      editingPlanDate: '',
+      planForm: createEmptyPlanForm(false),
+      editingLogId: '',
+      editingLogDate: '',
+      editingOriginalImages: [],
+      draftNewUploadedImages: [],
+      logForm: createEmptyLogForm(false)
+    });
+  },
+
+  togglePlanForm(e) {
+    if (!this.data.canAddPlan) {
+      wx.showToast({ title: '攀岩计划只能添加到当天或未来日期', icon: 'none' });
+      return;
+    }
+    const isSecret = Boolean(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.secret === '1');
+    if (this.data.showPlanForm && !this.data.editingPlanId && Boolean(this.data.planForm.isSecret) === isSecret) {
+      this.closeFormModals();
+      return;
+    }
+    this.setData({
+      showPlanForm: true,
+      showLogForm: false,
+      editingPlanId: '',
+      editingPlanDate: this.data.selectedDate,
+      planForm: createEmptyPlanForm(isSecret)
+    });
+  },
+
+  editPlan(e) {
+    const id = e.currentTarget.dataset.id;
+    const target = (this.data.dayPlans || []).find((x) => x.id === id);
+    if (!target) return;
+    const { startTime, endTime } = parsePlanTimeSlot(target.timeSlot);
+    this.setData({
+      showPlanForm: true,
+      showLogForm: false,
+      editingPlanId: target.id,
+      editingPlanDate: target.date || this.data.selectedDate,
+      planForm: {
+        id: target.id,
+        _id: target._id || target.id,
+        fromFriend: target.fromFriend || '',
+        isSecret: Boolean(target.isSecret),
+        gym: target.gym && target.gym !== '待定岩馆' ? target.gym : '',
+        startTime,
+        endTime,
+        timeSlot: `${startTime} - ${endTime}`,
+        goal: target.goal || ''
+      }
     });
   },
 
@@ -226,38 +399,103 @@ Page({
     this.setData({ 'planForm.gym': e.currentTarget.dataset.gym });
   },
 
-  onPlanTimeInput(e) {
-    this.setData({ 'planForm.timeSlot': e.detail.value });
+  onPlanStartTimeChange(e) {
+    const startTime = e.detail.value;
+    let endTime = this.data.planForm.endTime;
+    if (startTime >= endTime) {
+      const [h, m] = startTime.split(':').map(Number);
+      const nextMins = Math.min(23 * 60 + 59, h * 60 + m + 120);
+      const nh = String(Math.floor(nextMins / 60)).padStart(2, '0');
+      const nm = String(nextMins % 60).padStart(2, '0');
+      endTime = `${nh}:${nm}`;
+    }
+    this.setData({
+      'planForm.startTime': startTime,
+      'planForm.endTime': endTime,
+      'planForm.timeSlot': `${startTime} - ${endTime}`
+    });
+  },
+
+  onPlanEndTimeChange(e) {
+    const endTime = e.detail.value;
+    const startTime = this.data.planForm.startTime;
+    if (endTime <= startTime) {
+      wx.showToast({ title: '结束时间需晚于开始时间', icon: 'none' });
+      return;
+    }
+    this.setData({
+      'planForm.endTime': endTime,
+      'planForm.timeSlot': `${startTime} - ${endTime}`
+    });
   },
 
   onPlanGoalInput(e) {
     this.setData({ 'planForm.goal': e.detail.value });
   },
 
-  submitPlan() {
-    const { selectedDate, planForm } = this.data;
+  async submitPlan() {
+    const { selectedDate, editingPlanId, editingPlanDate, planForm } = this.data;
+    const targetDate = editingPlanDate || selectedDate;
+    const todayStr = storage.formatDate();
+    if (targetDate < todayStr) {
+      wx.showToast({ title: '攀岩计划只能添加到当天或未来日期', icon: 'none' });
+      return;
+    }
     if (!planForm.gym.trim()) {
       wx.showToast({ title: '请填写目标岩馆', icon: 'none' });
       return;
     }
-    storage.savePlanForDate(selectedDate, planForm);
-    this.setData({
-      showPlanForm: false,
-      planForm: { gym: '', timeSlot: '19:00 - 21:30', goal: '' }
+    if (planForm.endTime <= planForm.startTime) {
+      wx.showToast({ title: '结束时间需晚于开始时间', icon: 'none' });
+      return;
+    }
+
+    wx.showLoading({ title: editingPlanId ? '保存修改...' : '保存中...', mask: true });
+    let saved = false;
+    let errText = '';
+    try {
+      await social.checkText(`${planForm.gym} ${planForm.goal || ''}`, 4);
+      await storage.savePlanForDate(targetDate, {
+        ...planForm,
+        timeSlot: `${planForm.startTime} - ${planForm.endTime}`
+      });
+      this.setData({
+        showPlanForm: false,
+        editingPlanId: '',
+        editingPlanDate: '',
+        planForm: createEmptyPlanForm()
+      });
+      this.refreshAll();
+      saved = true;
+    } catch (err) {
+      console.error('[calendar] savePlanForDate failed:', err);
+      errText = (err && err.message && err.message.includes('违规'))
+        ? err.message
+        : cloud.formatCloudError(err, '云端保存失败，请检查网络');
+    } finally {
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: saved ? (editingPlanId ? '计划已更新' : '计划已存云端') : errText,
+      icon: saved ? 'success' : 'none'
     });
-    this.refreshAll();
-    wx.showToast({ title: '计划已保存', icon: 'success' });
   },
 
   deletePlan(e) {
     const id = e.currentTarget.dataset.id;
     wx.showModal({
       title: '删除计划',
-      content: '确认删除这条攀岩计划吗？',
-      success: (res) => {
+      content: '确认从云端删除这条攀岩计划吗？',
+      success: async (res) => {
         if (res.confirm) {
-          storage.deletePlanByDate(this.data.selectedDate, id);
-          this.refreshAll();
+          try {
+            await storage.deletePlanByDate(this.data.selectedDate, id);
+            this.refreshAll();
+            wx.showToast({ title: '已删除', icon: 'success' });
+          } catch (err) {
+            console.error('[calendar] deletePlanByDate failed:', err);
+            wx.showToast({ title: '云端删除失败', icon: 'none' });
+          }
         }
       }
     });
@@ -270,9 +508,10 @@ Page({
     let targetPlan = null;
 
     if (res && res.from === 'button' && res.target && res.target.dataset.plan) {
-      targetPlan = res.target.dataset.plan;
+      const candidate = res.target.dataset.plan;
+      if (!candidate.isSecret) targetPlan = candidate;
     } else if (this.data.dayPlans.length > 0) {
-      targetPlan = this.data.dayPlans[0];
+      targetPlan = this.data.dayPlans.find((p) => !p.isSecret) || null;
     }
 
     if (targetPlan) {
@@ -285,13 +524,15 @@ Page({
       }));
       return {
         title: `一起爬岩！${targetPlan.date || this.data.selectedDate} 去 ${targetPlan.gym}`,
-        path: `/pages/calendar/calendar?sharePlan=${payload}`
+        path: `/pages/calendar/calendar?sharePlan=${payload}`,
+        imageUrl: '/images/share-plan.jpg'
       };
     }
 
     return {
       title: '攀岩之神 · 记录你的每一次攀爬与进步',
-      path: '/pages/calendar/calendar'
+      path: '/pages/calendar/calendar',
+      imageUrl: '/images/share-plan.jpg'
     };
   },
 
@@ -299,25 +540,82 @@ Page({
     this.setData({ incomingPlan: null });
   },
 
-  acceptIncomingPlan() {
+  async acceptIncomingPlan() {
     const p = this.data.incomingPlan;
     if (!p) return;
-    storage.savePlanForDate(p.date, {
-      gym: p.gym,
-      timeSlot: p.timeSlot,
-      goal: p.goal,
-      fromFriend: p.fromFriend
+    const todayStr = storage.formatDate();
+    if (p.date < todayStr) {
+      this.setData({ incomingPlan: null });
+      wx.showToast({ title: '该攀岩计划日期已过期，无法加入', icon: 'none' });
+      return;
+    }
+    wx.showLoading({ title: '加入中...', mask: true });
+    let ok = false;
+    try {
+      await storage.savePlanForDate(p.date, {
+        gym: p.gym,
+        timeSlot: p.timeSlot,
+        goal: p.goal,
+        fromFriend: p.fromFriend
+      });
+      this.setData({ incomingPlan: null });
+      this.refreshAll();
+      ok = true;
+    } catch (err) {
+      console.error('[calendar] acceptIncomingPlan failed:', err);
+    } finally {
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: ok ? '已加入我的攀岩计划' : '加入云端失败，请重试',
+      icon: ok ? 'success' : 'none'
     });
-    this.setData({ incomingPlan: null });
-    this.refreshAll();
-    wx.showToast({ title: '已加入我的攀岩计划', icon: 'success' });
   },
 
   // ================= 攀爬打卡 =================
-  toggleLogForm() {
+  toggleLogForm(e) {
+    if (!this.data.canAddLog) {
+      wx.showToast({ title: '攀岩记录只能记录到当天或之前的日期', icon: 'none' });
+      return;
+    }
+    const isSecret = Boolean(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.secret === '1');
+    if (this.data.showLogForm && !this.data.editingLogId && Boolean(this.data.logForm.isSecret) === isSecret) {
+      this.closeFormModals();
+      return;
+    }
     this.setData({
-      showLogForm: !this.data.showLogForm,
-      showPlanForm: false
+      showLogForm: true,
+      showPlanForm: false,
+      editingLogId: '',
+      editingLogDate: this.data.selectedDate,
+      editingOriginalImages: [],
+      draftNewUploadedImages: [],
+      logForm: createEmptyLogForm(isSecret)
+    });
+  },
+
+  editLog(e) {
+    const id = e.currentTarget.dataset.id;
+    const target = (this.data.dayLogs || []).find((item) => item.id === id);
+    if (!target) return;
+
+    this.setData({
+      showLogForm: true,
+      showPlanForm: false,
+      editingLogId: target.id,
+      editingLogDate: target.date || this.data.selectedDate,
+      editingOriginalImages: [...(target.images || [])],
+      draftNewUploadedImages: [],
+      logForm: {
+        id: target.id,
+        _id: target._id || target.id,
+        fromPlanId: target.fromPlanId || '',
+        isSecret: Boolean(target.isSecret),
+        gym: target.gym || '',
+        routes: (target.routes || []).map((r) => ({ ...r })),
+        images: [...(target.images || [])],
+        notes: target.notes || ''
+      }
     });
   },
 
@@ -365,7 +663,6 @@ Page({
       }
     ];
     this.setData({ 'logForm.routes': nextRoutes });
-    wx.vibrateShort({ type: 'light' });
   },
 
   removeDraftRoute(e) {
@@ -380,31 +677,40 @@ Page({
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
+      sizeType: ['compressed'],
       sourceType: ['album', 'camera'],
-      success: (res) => {
+      success: async (res) => {
         const files = res.tempFiles || [];
-        const fs = wx.getFileSystemManager();
-        const savedList = [];
-        let doneCount = 0;
-
-        files.forEach((f) => {
-          fs.saveFile({
-            tempFilePath: f.tempFilePath,
-            success: (sRes) => {
-              savedList.push(sRes.savedFilePath);
-            },
-            fail: () => {
-              savedList.push(f.tempFilePath);
-            },
-            complete: () => {
-              doneCount += 1;
-              if (doneCount === files.length) {
-                this.setData({
-                  'logForm.images': [...this.data.logForm.images, ...savedList]
-                });
-              }
-            }
+        if (files.length === 0) return;
+        wx.showLoading({ title: '压缩上传中...', mask: true });
+        let errText = '';
+        try {
+          const uploaded = await Promise.all(
+            files.map((f) => cloud.uploadImage(f.tempFilePath, 'calendar'))
+          );
+          const validUrls = uploaded.filter(Boolean);
+          this.setData({
+            'logForm.images': [...this.data.logForm.images, ...validUrls],
+            draftNewUploadedImages: [...this.data.draftNewUploadedImages, ...validUrls]
           });
+        } catch (err) {
+          console.error('[calendar] uploadImage failed:', err);
+          errText = cloud.formatCloudError(err, '图片上传云存储失败');
+        } finally {
+          wx.hideLoading();
+        }
+        if (errText) {
+          wx.showToast({ title: errText, icon: 'none', duration: 3000 });
+        }
+      },
+      fail: (err) => {
+        const msg = String((err && err.errMsg) || '');
+        if (msg.includes('cancel')) return;
+        console.error('[calendar] chooseMedia failed:', err);
+        wx.showToast({
+          title: cloud.formatCloudError(err, '无法打开相册，请检查权限'),
+          icon: 'none',
+          duration: 3000
         });
       }
     });
@@ -413,21 +719,35 @@ Page({
   removeDraftImage(e) {
     const idx = Number(e.currentTarget.dataset.idx);
     const next = [...this.data.logForm.images];
-    next.splice(idx, 1);
-    this.setData({ 'logForm.images': next });
+    const [removed] = next.splice(idx, 1);
+    const patch = { 'logForm.images': next };
+    // 若是本次草稿刚上传的图则立即清理；若属于原记录已保存的图，留待点击「保存修改」时再清理
+    if (removed && this.data.draftNewUploadedImages.includes(removed)) {
+      cloud.deleteCloudFiles([removed]);
+      patch.draftNewUploadedImages = this.data.draftNewUploadedImages.filter((u) => u !== removed);
+    }
+    this.setData(patch);
   },
 
-  previewDraftImage(e) {
+  async previewDraftImage(e) {
+    const rawUrls = this.data.logForm.images || [];
+    const currentRaw = e.currentTarget.dataset.url;
+    const idx = Math.max(0, rawUrls.indexOf(currentRaw));
+    const resolved = await cloud.resolveImageUrls(rawUrls);
     wx.previewImage({
-      current: e.currentTarget.dataset.url,
-      urls: this.data.logForm.images
+      current: resolved[idx] || currentRaw,
+      urls: resolved
     });
   },
 
-  previewLogImage(e) {
+  async previewLogImage(e) {
+    const rawUrls = e.currentTarget.dataset.urls || [];
+    const currentRaw = e.currentTarget.dataset.current;
+    const idx = Math.max(0, rawUrls.indexOf(currentRaw));
+    const resolved = await cloud.resolveImageUrls(rawUrls);
     wx.previewImage({
-      current: e.currentTarget.dataset.current,
-      urls: e.currentTarget.dataset.urls
+      current: resolved[idx] || currentRaw,
+      urls: resolved
     });
   },
 
@@ -435,32 +755,141 @@ Page({
     this.setData({ 'logForm.notes': e.detail.value });
   },
 
-  submitLog() {
-    const { selectedDate, logForm } = this.data;
+  async submitLog() {
+    const { selectedDate, editingLogId, editingLogDate, editingOriginalImages, logForm } = this.data;
+    const targetDate = editingLogId ? (editingLogDate || selectedDate) : selectedDate;
+    const todayStr = storage.formatDate();
+    if (targetDate > todayStr) {
+      wx.showToast({ title: '攀岩记录只能记录到当天或之前的日期', icon: 'none' });
+      return;
+    }
     if (!logForm.gym.trim()) {
       wx.showToast({ title: '请填写打卡岩馆', icon: 'none' });
       return;
     }
-    storage.saveLogForDate(selectedDate, logForm);
-    this.setData({
-      showLogForm: false,
-      logForm: { gym: '', routes: [], images: [], notes: '' }
+    wx.showLoading({ title: editingLogId ? '保存修改中...' : '打卡保存中...', mask: true });
+    let saved = false;
+    let errText = '';
+    try {
+      await social.checkText(`${logForm.gym} ${logForm.notes || ''}`, 4);
+      await storage.saveLogForDate(targetDate, logForm);
+      // 编辑提交成功后，清理本次被用户删掉的原云端图片
+      if (editingLogId && editingOriginalImages.length > 0) {
+        const removedOld = editingOriginalImages.filter((u) => !(logForm.images || []).includes(u));
+        if (removedOld.length > 0) {
+          cloud.deleteCloudFiles(removedOld);
+        }
+      }
+      this.setData({
+        showLogForm: false,
+        editingLogId: '',
+        editingLogDate: '',
+        editingOriginalImages: [],
+        draftNewUploadedImages: [],
+        logForm: createEmptyLogForm(false)
+      });
+      this.refreshAll();
+      saved = true;
+    } catch (err) {
+      console.error('[calendar] saveLogForDate failed:', err);
+      errText = (err && err.message && err.message.includes('违规'))
+        ? err.message
+        : cloud.formatCloudError(err, '云端保存失败，请检查网络');
+    } finally {
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: saved ? (editingLogId ? '修改已存云端！' : '打卡已存云端！') : errText,
+      icon: saved ? 'success' : 'none'
     });
-    this.refreshAll();
-    wx.showToast({ title: '打卡成功！', icon: 'success' });
   },
 
   deleteLog(e) {
     const id = e.currentTarget.dataset.id;
     wx.showModal({
       title: '删除打卡记录',
-      content: '确认删除这场攀爬记录吗？',
-      success: (res) => {
+      content: '确认从云端删除这场攀爬记录吗？',
+      success: async (res) => {
         if (res.confirm) {
-          storage.deleteLogByDate(this.data.selectedDate, id);
-          this.refreshAll();
+          try {
+            await storage.deleteLogByDate(this.data.selectedDate, id);
+            this.refreshAll();
+            wx.showToast({ title: '已删除', icon: 'success' });
+          } catch (err) {
+            console.error('[calendar] deleteLogByDate failed:', err);
+            wx.showToast({ title: '云端删除失败', icon: 'none' });
+          }
         }
       }
     });
+  },
+
+  // ================= 一键生成本周 / 本月记录表格图 =================
+  async generateTableImage(e) {
+    const range = e.currentTarget.dataset.range || 'week';
+    wx.showLoading({ title: '正在生成表格图...', mask: true });
+
+    try {
+      const logsMap = storage.getAllCalendarLogs();
+      const plansMap = storage.getAllCalendarPlans();
+      const hangTests = storage.getHangTests();
+      const profile = storage.getProfile();
+      const tableData = range === 'month'
+        ? poster.buildMonthTableData(this.data.year, this.data.month, logsMap, plansMap, hangTests)
+        : poster.buildWeekTableData(this.data.selectedDate, logsMap, plansMap, hangTests);
+
+      const layout = poster.layoutClimbingTable(tableData);
+      await new Promise((resolve) => {
+        this.setData(
+          { posterCanvasW: layout.W, posterCanvasH: layout.totalH },
+          () => setTimeout(resolve, 60)
+        );
+      });
+
+      const canvas = await new Promise((resolve, reject) => {
+        wx.createSelectorQuery()
+          .in(this)
+          .select('#logTableCanvas')
+          .fields({ node: true, size: true })
+          .exec((res) => {
+            const node = res && res[0] && res[0].node;
+            if (node) resolve(node);
+            else reject(new Error('无法获取 Canvas 节点'));
+          });
+      });
+
+      const ctx = canvas.getContext('2d');
+      const { width, height, dpr } = poster.drawClimbingTablePoster(canvas, ctx, tableData, profile);
+      const tempFilePath = await poster.exportCanvasToTempFile(canvas, width, height, dpr);
+
+      this.setData({
+        posterPreviewUrl: tempFilePath,
+        posterTitle: tableData.title
+      });
+    } catch (err) {
+      console.error('[calendar] generateTableImage failed:', err);
+      wx.hideLoading();
+      wx.showToast({ title: '图片生成失败，请重试', icon: 'none' });
+      return;
+    }
+
+    wx.hideLoading();
+  },
+
+  async savePosterToAlbum() {
+    if (!this.data.posterPreviewUrl) return;
+    await poster.saveImageToAlbum(this.data.posterPreviewUrl);
+  },
+
+  previewPosterFull() {
+    if (!this.data.posterPreviewUrl) return;
+    wx.previewImage({
+      current: this.data.posterPreviewUrl,
+      urls: [this.data.posterPreviewUrl]
+    });
+  },
+
+  closePosterModal() {
+    this.setData({ posterPreviewUrl: '' });
   }
 });

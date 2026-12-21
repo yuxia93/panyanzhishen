@@ -2,22 +2,24 @@
   "pages": [
     "pages/hangboard/hangboard",
     "pages/calendar/calendar",
+    "pages/friends/friends",
     "pages/profile/profile",
-    "pages/profile-edit/profile-edit"
+    "pages/profile-edit/profile-edit",
+    "pages/friend-detail/friend-detail"
   ],
 
   "window": {
     "backgroundTextStyle": "dark",
-    "navigationBarBackgroundColor": "#121519",
+    "navigationBarBackgroundColor": "#FFFFFF",
     "navigationBarTitleText": "攀岩之神",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#F4F2EE"
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F2F8F6"
   },
   "tabBar": {
-    "color": "#8E949E",
-    "selectedColor": "#D4522A",
+    "color": "#7B8E8B",
+    "selectedColor": "#0D9488",
     "backgroundColor": "#FFFFFF",
-    "borderStyle": "black",
+    "borderStyle": "white",
     "list": [
       {
         "pagePath": "pages/hangboard/hangboard",
@@ -30,6 +32,12 @@
         "text": "攀岩日历",
         "iconPath": "images/tabs/calendar.png",
         "selectedIconPath": "images/tabs/calendar-active.png"
+      },
+      {
+        "pagePath": "pages/friends/friends",
+        "text": "好友列表",
+        "iconPath": "images/tabs/friends.png",
+        "selectedIconPath": "images/tabs/friends-active.png"
       },
       {
         "pagePath": "pages/profile/profile",

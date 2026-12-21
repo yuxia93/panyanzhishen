@@ -19,15 +19,60 @@ const PHASE_LABELS = {
 };
 
 const TEST_LABELS = {
-  idle: '点击准备开始测验',
-  ready: '已就绪 · 喊「开始」启动',
-  running: '测验计时中 · 喊「停 / 结束」停止',
-  finished: '本次测验已记录'
+  idle: '准备就绪',
+  ready: '已就绪',
+  running: '计时中',
+  finished: '已记录'
 };
+
+const VOICE_BADGE_MAP = {
+  idle: '语音待命',
+  connecting: '连接中...',
+  listening: '语音监听中',
+  denied: '未开麦克风',
+  config_missing: '语音未配置',
+  error: '语音异常',
+  fallback: '触控模式'
+};
+
+const HINT_READY = '请说「开始」启动计时';
+const HINT_RUNNING = '请说「停/结束/啊/好」自动停表';
+
+function resolveGripIllustration(gripText) {
+  const text = String(gripText || '');
+  if (/half\s*crimp|半扣|半开放/i.test(text)) {
+    return {
+      gripImage: '/images/grips/half-crimp.png',
+      gripImageLabel: 'Half Crimp'
+    };
+  }
+  if (/open\s*hand|开放/i.test(text)) {
+    return {
+      gripImage: '/images/grips/open-hand.png',
+      gripImageLabel: 'Open Hand'
+    };
+  }
+  return {
+    gripImage: '',
+    gripImageLabel: ''
+  };
+}
+
+const DEFAULT_GRIP_VISUAL = resolveGripIllustration(storage.GRIP_TYPES[0]);
+
+function detectDevtools() {
+  try {
+    const info = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync();
+    return info && info.platform === 'devtools';
+  } catch (e) {
+    return false;
+  }
+}
 
 Page({
   data: {
     mode: 'timer',
+    isDevtools: false,
 
     // --- 间歇计时 ---
     presets: PRESETS,
@@ -39,7 +84,6 @@ Page({
     sets: 4,
     setRestSec: 180,
     soundOn: true,
-    vibrateOn: true,
 
     phase: 'idle',
     phaseLabel: PHASE_LABELS.idle,
@@ -56,6 +100,8 @@ Page({
     gripIndex: 0,
     selectedGrip: storage.GRIP_TYPES[0],
     customGrip: '',
+    gripImage: DEFAULT_GRIP_VISUAL.gripImage,
+    gripImageLabel: DEFAULT_GRIP_VISUAL.gripImageLabel,
     loadOptions: storage.LOAD_OPTIONS,
     loadIndex: 0,
     selectedLoad: storage.LOAD_OPTIONS[0],
@@ -63,23 +109,38 @@ Page({
     testState: 'idle', // idle | ready | running | finished
     testStateLabel: TEST_LABELS.idle,
     testElapsedDisplay: '0.0',
-    voiceHint: '点击下方「准备」后，说出「开始」起表，说出「结束」或「停」自动停表保存',
+    voiceStatus: 'idle', // idle | connecting | listening | denied | config_missing | error | fallback
+    voiceBadgeText: VOICE_BADGE_MAP.idle,
+    voiceHint: '',
     lastTranscript: '',
     hangTests: [],
+    hangTestsTotal: 0,
     currentGripPB: '--'
   },
 
   intervalId: null,
   stopwatchId: null,
   testStartTs: 0,
+  testStartTrigger: '手动触控',
+
+  onLoad() {
+    this.setData({ isDevtools: detectDevtools() });
+  },
 
   onShow() {
     this.loadHangTests();
+    storage.syncAllFromCloud().then((ok) => {
+      if (ok) this.loadHangTests();
+    });
   },
 
   onHide() {
     if (this.data.running) {
       this.pauseTimer();
+    }
+    // 弹出系统麦克风权限框或设置页时，部分 Android 机型会触发 onHide，此时不应误取消测验
+    if (voice.isAuthorizing()) {
+      return;
     }
     if (this.data.testState === 'ready' || this.data.testState === 'running') {
       this.cancelTest();
@@ -124,16 +185,6 @@ Page({
 
   toggleSound() {
     this.setData({ soundOn: !this.data.soundOn });
-  },
-
-  toggleVibrate() {
-    this.setData({ vibrateOn: !this.data.vibrateOn });
-  },
-
-  vibrate(type = 'light') {
-    if (!this.data.vibrateOn) return;
-    if (type === 'long') wx.vibrateLong();
-    else wx.vibrateShort({ type });
   },
 
   selectPreset(e) {
@@ -237,7 +288,6 @@ Page({
       const pct = Math.min(100, Math.round(((total - nextSec) / total) * 100));
       if (nextSec <= 3) {
         audio.play('tick', this.data.soundOn);
-        this.vibrate('light');
       }
       this.setData({
         remainingSec: nextSec,
@@ -254,7 +304,6 @@ Page({
 
     if (phase === 'prep' || phase === 'rep_rest' || phase === 'set_rest') {
       audio.play('start', this.data.soundOn);
-      this.vibrate('long');
       this.setData({
         phase: 'hang',
         phaseLabel: PHASE_LABELS.hang,
@@ -271,7 +320,6 @@ Page({
         const nextRep = currentRep + 1;
         if (repRestSec > 0) {
           audio.play('rest', this.data.soundOn);
-          this.vibrate('heavy');
           this.setData({
             phase: 'rep_rest',
             phaseLabel: PHASE_LABELS.rep_rest,
@@ -296,7 +344,6 @@ Page({
 
       if (currentSet < sets) {
         audio.play('rest', this.data.soundOn);
-        this.vibrate('long');
         this.setData({
           phase: 'set_rest',
           phaseLabel: PHASE_LABELS.set_rest,
@@ -313,7 +360,6 @@ Page({
       // 全部组数完成
       this.pauseTimer();
       audio.play('done', this.data.soundOn);
-      this.vibrate('long');
       this.setData({
         phase: 'done',
         phaseLabel: PHASE_LABELS.done,
@@ -327,27 +373,39 @@ Page({
   // ================= 指力测验 + 语音控制逻辑 =================
   getEffectiveGrip() {
     const custom = (this.data.customGrip || '').trim();
-    return custom || this.data.selectedGrip;
+    if (custom) return custom;
+    return (this.data.selectedGrip || '').trim();
   },
 
   loadHangTests() {
-    const hangTests = storage.getHangTests();
+    const allTests = storage.getHangTests();
     const grip = this.getEffectiveGrip();
-    const best = hangTests
-      .filter((t) => t.grip === grip)
-      .reduce((m, t) => Math.max(m, Number(t.durationSec) || 0), 0);
+    const best = grip
+      ? allTests
+        .filter((t) => t.grip === grip)
+        .reduce((m, t) => Math.max(m, Number(t.durationSec) || 0), 0)
+      : 0;
     this.setData({
-      hangTests,
+      hangTests: allTests.slice(0, 10),
+      hangTestsTotal: allTests.length,
       currentGripPB: best > 0 ? `${best.toFixed(1)}s` : '--'
     });
   },
 
+  goToCalendar() {
+    wx.switchTab({ url: '/pages/calendar/calendar' });
+  },
+
   onGripChange(e) {
     const idx = Number(e.detail.value);
+    const nextGrip = this.data.gripTypes[idx];
+    const visual = resolveGripIllustration(nextGrip);
     this.setData({
       gripIndex: idx,
-      selectedGrip: this.data.gripTypes[idx],
-      customGrip: ''
+      selectedGrip: nextGrip,
+      customGrip: '',
+      gripImage: visual.gripImage,
+      gripImageLabel: visual.gripImageLabel
     });
     this.loadHangTests();
   },
@@ -361,29 +419,40 @@ Page({
   },
 
   onCustomGripInput(e) {
-    this.setData({ customGrip: e.detail.value });
+    const val = e.detail.value || '';
+    const trimmed = val.trim();
+    // 自定义与下拉选项互斥：只要输入了自定义内容，立刻清空下拉选项
+    const nextSelectedGrip = val.length > 0 ? '' : this.data.selectedGrip;
+    const effective = trimmed || nextSelectedGrip;
+    const visual = resolveGripIllustration(effective);
+    this.setData({
+      customGrip: val,
+      selectedGrip: nextSelectedGrip,
+      gripImage: visual.gripImage,
+      gripImageLabel: visual.gripImageLabel
+    });
     this.loadHangTests();
   },
 
-  enterTestReady() {
-    wx.setKeepScreenOn({ keepScreenOn: true });
-    audio.play('tick', this.data.soundOn);
-    this.vibrate('light');
-
-    this.setData({
-      testState: 'ready',
-      testStateLabel: TEST_LABELS.ready,
-      testElapsedDisplay: '0.0',
-      lastTranscript: '',
-      voiceHint: '正在启动语音监听：请清晰说出「开始」启动计时'
-    });
-
+  startVoiceSession(expectedAction) {
     voice.startListening({
+      expectedAction,
       onTranscript: (txt) => {
-        this.setData({ lastTranscript: txt });
+        if (this.data.testState === 'ready' || this.data.testState === 'running') {
+          this.setData({ lastTranscript: txt });
+        }
       },
-      onStatusChange: (_code, msg) => {
-        this.setData({ voiceHint: msg });
+      onStatusChange: (code, msg) => {
+        if (this.data.testState !== 'ready' && this.data.testState !== 'running') {
+          return;
+        }
+        const defaultHint = this.data.testState === 'running' ? HINT_RUNNING : HINT_READY;
+        const nextHint = (code === 'listening' || code === 'connecting') ? defaultHint : (msg || defaultHint);
+        this.setData({
+          voiceStatus: code || 'fallback',
+          voiceBadgeText: VOICE_BADGE_MAP[code] || VOICE_BADGE_MAP.fallback,
+          voiceHint: nextHint
+        });
       },
       onCommand: (cmd) => {
         if (cmd === 'start' && this.data.testState === 'ready') {
@@ -395,17 +464,54 @@ Page({
     });
   },
 
+  enterTestReady() {
+    if (!this.getEffectiveGrip()) {
+      wx.showToast({ title: '请选择或输入悬挂方式', icon: 'none' });
+      return;
+    }
+    wx.setKeepScreenOn({ keepScreenOn: true });
+
+    this.setData({
+      testState: 'ready',
+      testStateLabel: TEST_LABELS.ready,
+      testElapsedDisplay: '0.0',
+      lastTranscript: '',
+      voiceStatus: 'connecting',
+      voiceBadgeText: VOICE_BADGE_MAP.connecting,
+      voiceHint: HINT_READY
+    });
+
+    this.startVoiceSession('start');
+  },
+
+  async openMicSetting() {
+    const granted = await voice.openRecordSetting();
+    if (granted && (this.data.testState === 'ready' || this.data.testState === 'running')) {
+      const nextExpected = this.data.testState === 'running' ? 'stop' : 'start';
+      this.startVoiceSession(nextExpected);
+      wx.showToast({ title: '麦克风已开启', icon: 'success' });
+    } else if (!granted) {
+      wx.showToast({ title: '仍未开启麦克风权限', icon: 'none' });
+    }
+  },
+
   startTestStopwatch(triggerMode = '手动触控') {
     if (this.data.testState !== 'ready') return;
-    audio.play('start', this.data.soundOn);
-    this.vibrate('long');
+    // 仅在语音未在录音监听时播放音效，防止录音中断与回采
+    if (this.data.voiceStatus !== 'listening' && this.data.voiceStatus !== 'connecting') {
+      audio.play('start', this.data.soundOn);
+    }
+
+    // 推进语音游标并切换到只监听停止口令，防止残留文本误触
+    voice.setExpectedAction('stop');
 
     this.testStartTs = Date.now();
-    this.testTriggerMode = triggerMode;
+    this.testStartTrigger = triggerMode;
 
     this.setData({
       testState: 'running',
-      testStateLabel: TEST_LABELS.running
+      testStateLabel: TEST_LABELS.running,
+      voiceHint: HINT_RUNNING
     });
 
     if (this.stopwatchId) clearInterval(this.stopwatchId);
@@ -415,34 +521,51 @@ Page({
     }, 100);
   },
 
-  stopTestStopwatch(triggerMode = '手动触控') {
+  resolveFinalTriggerMode(startMode, stopMode) {
+    if (startMode === '模拟调试' || stopMode === '模拟调试') return '模拟调试';
+    if (startMode === '语音控制' && stopMode === '语音控制') return '语音控制';
+    if (startMode === '语音控制' || stopMode === '语音控制') return '语音/触控';
+    return '手动触控';
+  },
+
+  async stopTestStopwatch(triggerMode = '手动触控') {
     if (this.data.testState !== 'running') return;
     if (this.stopwatchId) {
       clearInterval(this.stopwatchId);
       this.stopwatchId = null;
     }
+
+    // 先彻底停止录音与语音流，再播放完成音效
     voice.stopListening();
     wx.setKeepScreenOn({ keepScreenOn: false });
 
     const elapsedSec = Math.max(0.1, Math.round(((Date.now() - this.testStartTs) / 1000) * 10) / 10);
     audio.play('done', this.data.soundOn);
-    this.vibrate('long');
 
-    storage.addHangTest({
-      grip: this.getEffectiveGrip(),
-      load: this.data.selectedLoad,
-      durationSec: elapsedSec,
-      triggerMode: this.testTriggerMode === '语音控制' || triggerMode === '语音控制' ? '语音控制' : '手动触控'
-    });
+    const finalTrigger = this.resolveFinalTriggerMode(this.testStartTrigger, triggerMode);
 
     this.setData({
       testState: 'finished',
       testStateLabel: TEST_LABELS.finished,
       testElapsedDisplay: elapsedSec.toFixed(1),
-      voiceHint: `测验完成！已自动记录 ${elapsedSec.toFixed(1)} 秒`
+      voiceStatus: 'idle',
+      voiceBadgeText: VOICE_BADGE_MAP.idle,
+      voiceHint: ''
     });
-    this.loadHangTests();
-    wx.showToast({ title: `已记录 ${elapsedSec.toFixed(1)}s`, icon: 'success' });
+
+    try {
+      await storage.addHangTest({
+        grip: this.getEffectiveGrip(),
+        load: this.data.selectedLoad,
+        durationSec: elapsedSec,
+        triggerMode: finalTrigger
+      });
+      this.loadHangTests();
+      wx.showToast({ title: `已记录 ${elapsedSec.toFixed(1)}s`, icon: 'success' });
+    } catch (err) {
+      console.error('[hangboard] addHangTest failed:', err);
+      wx.showToast({ title: '云端保存失败', icon: 'none' });
+    }
   },
 
   manualStartTest() {
@@ -463,12 +586,13 @@ Page({
 
   simulateVoice(e) {
     const word = e.currentTarget.dataset.word;
-    this.setData({ lastTranscript: `${word}（模拟）` });
-    const cmd = voice.parseCommand(word);
+    this.setData({ lastTranscript: `${word}（开发模拟）` });
+    const expected = this.data.testState === 'running' ? 'stop' : 'start';
+    const cmd = voice.parseCommand(word, expected);
     if (cmd === 'start' && this.data.testState === 'ready') {
-      this.startTestStopwatch('语音控制');
+      this.startTestStopwatch('模拟调试');
     } else if (cmd === 'stop' && this.data.testState === 'running') {
-      this.stopTestStopwatch('语音控制');
+      this.stopTestStopwatch('模拟调试');
     }
   },
 
@@ -484,7 +608,9 @@ Page({
       testStateLabel: TEST_LABELS.idle,
       testElapsedDisplay: '0.0',
       lastTranscript: '',
-      voiceHint: '点击下方「准备」后，说出「开始」起表，说出「结束」或「停」自动停表保存'
+      voiceStatus: 'idle',
+      voiceBadgeText: VOICE_BADGE_MAP.idle,
+      voiceHint: ''
     });
   },
 
@@ -492,11 +618,17 @@ Page({
     const id = e.currentTarget.dataset.id;
     wx.showModal({
       title: '删除测验记录',
-      content: '确认删除这条指力测验成绩吗？',
-      success: (res) => {
+      content: '确认从云端删除这条指力测验成绩吗？',
+      success: async (res) => {
         if (res.confirm) {
-          storage.deleteHangTest(id);
-          this.loadHangTests();
+          try {
+            await storage.deleteHangTest(id);
+            this.loadHangTests();
+            wx.showToast({ title: '已删除', icon: 'success' });
+          } catch (err) {
+            console.error('[hangboard] deleteHangTest failed:', err);
+            wx.showToast({ title: '云端删除失败', icon: 'none' });
+          }
         }
       }
     });

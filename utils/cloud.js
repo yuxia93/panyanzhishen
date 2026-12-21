@@ -1,0 +1,272 @@
+/**
+ * 微信云开发基础设施封装（纯云数据库 + 纯云存储，不使用本地存储）
+ */
+const CLOUD_ENV_ID = 'climbinggod-dev-d7f03b6gc81f2f15';
+const STORAGE_BUCKET = 'routes';
+const MAX_UPLOAD_IMAGE_BYTES = 200 * 1024; // 单张上传图片上限 200KB
+
+const COLLECTIONS = {
+  PROFILES: 'pyzs_profiles',
+  HANG_TESTS: 'pyzs_hang_tests',
+  CALENDAR_LOGS: 'pyzs_calendar_logs',
+  CALENDAR_PLANS: 'pyzs_calendar_plans',
+  FRIENDS: 'pyzs_friends',
+  MESSAGES: 'pyzs_messages'
+};
+
+let initialized = false;
+let cloudAvailable = false;
+
+function initCloud() {
+  if (initialized) return cloudAvailable;
+  initialized = true;
+
+  if (!wx.cloud) {
+    cloudAvailable = false;
+    return false;
+  }
+
+  try {
+    const opts = { traceUser: true };
+    if (CLOUD_ENV_ID) {
+      opts.env = CLOUD_ENV_ID;
+    }
+    wx.cloud.init(opts);
+    cloudAvailable = true;
+  } catch (e) {
+    console.error('[cloud] wx.cloud.init failed:', e);
+    cloudAvailable = false;
+  }
+  return cloudAvailable;
+}
+
+function isCloudReady() {
+  return initCloud();
+}
+
+function getDB() {
+  if (!initCloud()) {
+    throw new Error('微信云开发未初始化');
+  }
+  return CLOUD_ENV_ID ? wx.cloud.database({ env: CLOUD_ENV_ID }) : wx.cloud.database();
+}
+
+function getLocalFileSize(filePath) {
+  return new Promise((resolve) => {
+    try {
+      const fs = wx.getFileSystemManager && wx.getFileSystemManager();
+      if (fs && typeof fs.getFileInfo === 'function') {
+        fs.getFileInfo({
+          filePath,
+          success: (res) => resolve(Number(res && res.size) || 0),
+          fail: () => {
+            try {
+              const stat = fs.statSync(filePath);
+              resolve(Number(stat && stat.size) || 0);
+            } catch (e) {
+              resolve(0);
+            }
+          }
+        });
+        return;
+      }
+      if (fs && typeof fs.statSync === 'function') {
+        const stat = fs.statSync(filePath);
+        resolve(Number(stat && stat.size) || 0);
+        return;
+      }
+    } catch (e) {
+      // ignore
+    }
+    resolve(0);
+  });
+}
+
+function compressOnce(src, quality, compressedWidth) {
+  return new Promise((resolve, reject) => {
+    if (typeof wx.compressImage !== 'function') {
+      reject(new Error('当前环境不支持图片压缩'));
+      return;
+    }
+    const opts = {
+      src,
+      quality,
+      success: (res) => resolve(res && res.tempFilePath),
+      fail: reject
+    };
+    if (compressedWidth) {
+      opts.compressedWidth = compressedWidth;
+    }
+    wx.compressImage(opts);
+  });
+}
+
+/**
+ * 将待上传图片自动压缩至 200KB 以内；若已 <= 200KB 则原样返回
+ */
+async function ensureImageUnderLimit(tempFilePath, folder = 'uploads', maxBytes = MAX_UPLOAD_IMAGE_BYTES) {
+  let currentPath = tempFilePath;
+  let currentSize = await getLocalFileSize(currentPath);
+
+  if (currentSize > 0 && currentSize <= maxBytes) {
+    return currentPath;
+  }
+
+  const isAvatar = String(folder || '').includes('avatar');
+  const steps = isAvatar
+    ? [
+        { quality: 80, width: 480 },
+        { quality: 65, width: 360 },
+        { quality: 50, width: 280 },
+        { quality: 35, width: 220 }
+      ]
+    : [
+        { quality: 75, width: 1280 },
+        { quality: 60, width: 1080 },
+        { quality: 45, width: 880 },
+        { quality: 35, width: 720 },
+        { quality: 25, width: 540 }
+      ];
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    try {
+      const nextPath = await compressOnce(tempFilePath, step.quality, step.width);
+      if (!nextPath) continue;
+      const nextSize = await getLocalFileSize(nextPath);
+      if (nextSize > 0 && (currentSize === 0 || nextSize < currentSize)) {
+        currentPath = nextPath;
+        currentSize = nextSize;
+      }
+      if (nextSize > 0 && nextSize <= maxBytes) {
+        return nextPath;
+      }
+    } catch (e) {
+      console.warn('[cloud] compressImage step failed:', step, e);
+    }
+  }
+
+  if (currentSize > maxBytes) {
+    throw new Error('图片超过 200KB，自动压缩后仍超出限制，请更换较小图片');
+  }
+  return currentPath;
+}
+
+/**
+ * 直接上传图片至微信云存储（自动压缩至 <= 200KB，不降级本地存储）
+ */
+async function uploadImage(tempFilePath, folder = 'uploads') {
+  if (!tempFilePath) {
+    throw new Error('缺少图片文件路径');
+  }
+  if (!initCloud()) {
+    throw new Error('微信云开发未初始化，无法上传至云存储');
+  }
+
+  const uploadPath = await ensureImageUnderLimit(tempFilePath, folder, MAX_UPLOAD_IMAGE_BYTES);
+  const extMatch = /\.([a-zA-Z0-9]+)(\?.*)?$/.exec(uploadPath);
+  const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+  const cleanFolder = String(folder || 'uploads').replace(/^\/+|\/+$/g, '');
+  const prefix = STORAGE_BUCKET ? `${STORAGE_BUCKET}/` : '';
+  const cloudPath = `${prefix}${cleanFolder}/${Date.now()}_${Math.floor(Math.random() * 100000)}.${ext}`;
+
+  const res = await new Promise((resolve, reject) => {
+    const req = {
+      cloudPath,
+      filePath: uploadPath,
+      success: resolve,
+      fail: reject
+    };
+    if (CLOUD_ENV_ID) {
+      req.config = { env: CLOUD_ENV_ID };
+    }
+    wx.cloud.uploadFile(req);
+  });
+
+  if (!res || !res.fileID) {
+    throw new Error('云存储未返回 fileID');
+  }
+  return res.fileID;
+}
+
+/**
+ * 将包含 cloud:// 的图片列表转为可被 wx.previewImage 稳定加载的临时 HTTPS 链接
+ */
+async function resolveImageUrls(urls = []) {
+  if (!Array.isArray(urls) || urls.length === 0) return [];
+  const cloudIds = urls.filter((u) => typeof u === 'string' && u.startsWith('cloud://'));
+  if (cloudIds.length === 0 || !initCloud()) {
+    return urls;
+  }
+
+  try {
+    const res = await wx.cloud.getTempFileURL({ fileList: cloudIds });
+    const map = {};
+    ((res && res.fileList) || []).forEach((item) => {
+      if (item && item.fileID && item.tempFileURL) {
+        map[item.fileID] = item.tempFileURL;
+      }
+    });
+    return urls.map((u) => map[u] || u);
+  } catch (e) {
+    console.warn('[cloud] getTempFileURL failed:', e);
+    return urls;
+  }
+}
+
+/**
+ * 清理不再使用的云存储文件（静默忽略失败）
+ */
+async function deleteCloudFiles(urls = []) {
+  if (!Array.isArray(urls) || urls.length === 0 || !initCloud()) return;
+  const cloudIds = urls.filter((u) => typeof u === 'string' && u.startsWith('cloud://'));
+  if (cloudIds.length === 0) return;
+
+  try {
+    await wx.cloud.deleteFile({ fileList: cloudIds });
+  } catch (e) {
+    console.warn('[cloud] deleteFile ignored:', e);
+  }
+}
+
+function formatCloudError(err, fallback = '云端操作失败') {
+  const code = err && (err.errCode || err.code);
+  const msg = String((err && (err.errMsg || err.message)) || '');
+  if (msg.includes('200KB')) {
+    return msg;
+  }
+  if (msg.includes('privacy')) {
+    return '请在小程序后台补充相册/相机隐私保护指引';
+  }
+  if (
+    code === -502003 ||
+    msg.includes('-502003') ||
+    msg.includes('STORAGE_EXCEED_AUTHORITY') ||
+    msg.includes('AccessDenied') ||
+    msg.includes('permission') ||
+    msg.includes('403')
+  ) {
+    return '云端无写入权限，请检查数据库/云存储权限设置';
+  }
+  if (code === -502005 || code === -501000 || msg.includes('not exists') || msg.includes('not found')) {
+    return '云端资源未开通或未创建';
+  }
+  if (code) {
+    return `${fallback}(${code})`;
+  }
+  return fallback;
+}
+
+module.exports = {
+  CLOUD_ENV_ID,
+  MAX_UPLOAD_IMAGE_BYTES,
+  COLLECTIONS,
+  initCloud,
+  isCloudReady,
+  getDB,
+  ensureImageUnderLimit,
+  uploadImage,
+  resolveImageUrls,
+  deleteCloudFiles,
+  formatCloudError
+};

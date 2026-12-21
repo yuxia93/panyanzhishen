@@ -1,0 +1,213 @@
+<view class="page-wrap">
+  <view wx:if="{{loading}}" class="card empty-box">正在加载好友档案...</view>
+
+  <view wx:elif="{{errorMsg}}" class="card empty-box">{{errorMsg}}</view>
+
+  <block wx:else>
+    <!-- 好友个人档案（只读） -->
+    <view class="card-dark passport-card">
+      <view class="passport-top">
+        <image class="avatar" src="{{profile.avatarUrl}}" mode="aspectFill" />
+        <view class="passport-info">
+          <view class="nickname">{{profile.nickname}}</view>
+          <view class="city-row">
+            <text class="city-tag">{{cityText}}</text>
+          </view>
+        </view>
+        <view class="readonly-pill">只读档案</view>
+      </view>
+
+      <view wx:if="{{profile.boulderLevel || profile.leadLevel || profile.topRopeLevel}}" class="ability-grid">
+        <view wx:if="{{profile.boulderLevel}}" class="ability-box">
+          <view class="ability-val">{{profile.boulderLevel}}</view>
+          <view class="ability-lbl">抱石能力</view>
+        </view>
+        <view wx:if="{{profile.leadLevel}}" class="ability-box">
+          <view class="ability-val">{{profile.leadLevel}}</view>
+          <view class="ability-lbl">先锋能力</view>
+        </view>
+        <view wx:if="{{profile.topRopeLevel}}" class="ability-box">
+          <view class="ability-val">{{profile.topRopeLevel}}</view>
+          <view class="ability-lbl">顶绳能力</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 身体指标与生涯概览（只读） -->
+    <view class="card">
+      <view class="section-head">
+        <view class="section-title">{{showAnyBody ? '身体指标与生涯概览' : '攀岩生涯概览'}}</view>
+        <view wx:if="{{showApe}}" class="badge badge-accent">{{apeInfo.label}}</view>
+      </view>
+
+      <view wx:if="{{showAnyBody}}" class="stats-grid">
+        <view wx:if="{{!profile.publicFields || profile.publicFields.height}}" class="stat-cell">
+          <view class="stat-val">{{profile.height ? profile.height + ' cm' : '--'}}</view>
+          <view class="stat-lbl">身高</view>
+        </view>
+        <view wx:if="{{!profile.publicFields || profile.publicFields.weight}}" class="stat-cell">
+          <view class="stat-val">{{profile.weight ? profile.weight + ' kg' : '--'}}</view>
+          <view class="stat-lbl">体重</view>
+        </view>
+        <view wx:if="{{!profile.publicFields || profile.publicFields.wingspan}}" class="stat-cell">
+          <view class="stat-val">{{profile.wingspan ? profile.wingspan + ' cm' : '--'}}</view>
+          <view class="stat-lbl">臂展</view>
+        </view>
+        <view wx:if="{{showApe}}" class="stat-cell stat-cell-hl">
+          <view class="stat-val stat-val-hl">{{apeInfo.display}}</view>
+          <view class="stat-lbl">Ape Index</view>
+        </view>
+      </view>
+
+      <view class="career-grid">
+        <view class="career-item">
+          <view class="career-num">{{career.climbDays}}</view>
+          <view class="career-lbl">打卡天数</view>
+        </view>
+        <view class="career-item">
+          <view class="career-num">{{career.gymCount}}</view>
+          <view class="career-lbl">去过岩馆</view>
+        </view>
+        <view class="career-item">
+          <view class="career-num">{{career.totalRoutes}}</view>
+          <view class="career-lbl">记录线路</view>
+        </view>
+        <view class="career-item">
+          <view class="career-num">{{career.bestHangStr}}</view>
+          <view class="career-lbl">最长悬挂</view>
+        </view>
+      </view>
+
+      <view class="career-note">
+        * 最长悬挂：统计任意抓握方式 20mm 自重悬挂的最长测验记录
+      </view>
+    </view>
+
+    <!-- 好友攀爬日期月历（只读） -->
+    <view class="card">
+      <view class="section-head">
+        <view class="section-title">TA 的攀爬日历</view>
+        <view class="section-sub">仅可查看</view>
+      </view>
+
+      <view class="cal-header">
+        <view class="cal-nav" bindtap="prevMonth">‹</view>
+        <view class="cal-month">{{year}} 年 {{month}} 月</view>
+        <view class="cal-nav" bindtap="nextMonth">›</view>
+        <view class="today-btn" bindtap="jumpToday">今天</view>
+      </view>
+
+      <view class="week-row">
+        <text wx:for="{{weekDays}}" wx:key="*this" class="week-cell">{{item}}</text>
+      </view>
+
+      <view class="days-grid">
+        <view
+          wx:for="{{calendarDays}}"
+          wx:key="dateStr"
+          class="day-cell {{item.isCurrentMonth ? '' : 'day-muted'}} {{item.isToday ? 'day-today' : ''}} {{item.dateStr === selectedDate ? 'day-selected' : ''}}"
+          data-date="{{item.dateStr}}"
+          bindtap="selectDate"
+        >
+          <view class="day-circle {{item.hasLog && item.hasPlan ? 'day-both' : (item.hasLog ? 'day-has-log' : (item.hasPlan ? 'day-has-plan' : ''))}}">
+            <text class="day-num">{{item.day}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="legend-row">
+        <view class="legend-item"><view class="legend-circle legend-log"></view><text>攀岩记录</text></view>
+        <view class="legend-item"><view class="legend-circle legend-plan"></view><text>攀岩计划</text></view>
+        <view class="legend-stat">本月 {{monthLogDays}} 天 · {{monthRouteCount}} 条线</view>
+      </view>
+
+      <!-- 选中日期的只读明细 -->
+      <view class="day-detail-box">
+        <view class="day-detail-date">{{selectedDate}} 动态</view>
+
+        <view wx:if="{{dayPlans.length === 0 && dayLogs.length === 0}}" class="empty-inline">
+          该日暂无攀爬记录或计划
+        </view>
+
+        <view wx:for="{{dayPlans}}" wx:key="id" class="readonly-plan">
+          <view class="readonly-plan-top">
+            <text class="readonly-gym">{{item.gym}}</text>
+            <text class="badge badge-plan">计划 · {{item.timeSlot}}</text>
+          </view>
+          <view wx:if="{{item.goal}}" class="readonly-note">{{item.goal}}</view>
+        </view>
+
+        <view wx:for="{{dayLogs}}" wx:key="id" class="readonly-log">
+          <view class="readonly-log-top">
+            <text class="readonly-gym">{{item.gym}}</text>
+            <text class="badge badge-accent">已打卡</text>
+          </view>
+
+          <view wx:if="{{item.routes.length > 0}}" class="route-pill-list">
+            <view wx:for="{{item.routes}}" wx:for-item="rt" wx:key="id" class="route-pill">
+              <view class="route-color-dot" style="background-color: {{rt.colorHex}}; border-color: {{rt.colorBorder}};"></view>
+              <text>{{rt.colorName}} {{rt.grade}} · {{rt.status}}</text>
+            </view>
+          </view>
+
+          <view wx:if="{{item.images.length > 0}}" class="log-img-grid">
+            <image
+              wx:for="{{item.images}}"
+              wx:for-item="imgUrl"
+              wx:key="*this"
+              class="log-img"
+              src="{{imgUrl}}"
+              mode="aspectFill"
+              data-current="{{imgUrl}}"
+              data-urls="{{item.images}}"
+              bindtap="previewLogImage"
+            />
+          </view>
+
+          <view wx:if="{{item.notes}}" class="readonly-note">{{item.notes}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 双方私密留言板 -->
+    <view class="card">
+      <view class="section-head">
+        <view class="section-title">给 TA 留言</view>
+        <view class="section-sub">仅你与 TA 双方可见</view>
+      </view>
+
+      <view class="msg-input-box">
+        <textarea
+          class="msg-textarea"
+          value="{{draftMessage}}"
+          bindinput="onDraftMessageInput"
+          placeholder="约攀、打气或留一句话给好友（最多 200 字）..."
+          maxlength="200"
+        />
+        <button class="btn-primary msg-send-btn" bindtap="submitMessage" disabled="{{sendingMsg}}">
+          发送留言
+        </button>
+      </view>
+
+      <view wx:if="{{messages.length === 0}}" class="empty-inline">
+        还没有留言，发一条消息打个招呼吧！
+      </view>
+
+      <view wx:for="{{messages}}" wx:key="id" class="msg-row {{item.fromMe ? 'msg-row-me' : 'msg-row-other'}}">
+        <view class="msg-row-head">
+          <view class="msg-sender-wrap">
+            <text class="msg-tag {{item.fromMe ? 'msg-tag-me' : 'msg-tag-other'}}">{{item.fromMe ? '我' : profile.nickname}}</text>
+            <text class="msg-time">{{item.timeText}}</text>
+          </view>
+          <text class="msg-del" data-id="{{item.id}}" bindtap="deleteMessage">删除</text>
+        </view>
+        <view class="msg-text">{{item.content}}</view>
+      </view>
+    </view>
+
+    <!-- 底部低调解除好友入口 -->
+    <view class="remove-wrap">
+      <text class="remove-link" bindtap="removeFriend">解除好友关系</text>
+    </view>
+  </block>
+</view>

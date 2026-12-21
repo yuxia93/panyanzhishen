@@ -35,6 +35,7 @@
   <view class="card">
     <view class="section-head">
       <view class="section-title">攀岩能力等级</view>
+      <view class="section-sub">点击右侧切换公开状态</view>
     </view>
 
     <view class="form-line">
@@ -42,6 +43,11 @@
       <picker mode="selector" range="{{boulderGrades}}" value="{{boulderIdx}}" bindchange="onBoulderChange" class="form-picker">
         <view class="picker-val">{{form.boulderLevel}} ▾</view>
       </picker>
+      <view
+        class="vis-toggle {{form.publicFields.boulderLevel ? 'vis-on' : 'vis-off'}}"
+        data-field="boulderLevel"
+        bindtap="togglePublicField"
+      >{{form.publicFields.boulderLevel ? '公开' : '不公开'}}</view>
     </view>
 
     <view class="form-line">
@@ -49,6 +55,11 @@
       <picker mode="selector" range="{{routeGrades}}" value="{{leadIdx}}" bindchange="onLeadChange" class="form-picker">
         <view class="picker-val">{{form.leadLevel}} ▾</view>
       </picker>
+      <view
+        class="vis-toggle {{form.publicFields.leadLevel ? 'vis-on' : 'vis-off'}}"
+        data-field="leadLevel"
+        bindtap="togglePublicField"
+      >{{form.publicFields.leadLevel ? '公开' : '不公开'}}</view>
     </view>
 
     <view class="form-line form-line-last">
@@ -56,6 +67,11 @@
       <picker mode="selector" range="{{routeGrades}}" value="{{topRopeIdx}}" bindchange="onTopRopeChange" class="form-picker">
         <view class="picker-val">{{form.topRopeLevel}} ▾</view>
       </picker>
+      <view
+        class="vis-toggle {{form.publicFields.topRopeLevel ? 'vis-on' : 'vis-off'}}"
+        data-field="topRopeLevel"
+        bindtap="togglePublicField"
+      >{{form.publicFields.topRopeLevel ? '公开' : '不公开'}}</view>
     </view>
   </view>
 
@@ -63,7 +79,7 @@
   <view class="card">
     <view class="section-head">
       <view class="section-title">身体数据（均非必填）</view>
-      <view class="section-sub">填身高+臂展自动算猿指</view>
+      <view class="section-sub">仅公开项展示在名片中</view>
     </view>
 
     <view class="form-line">
@@ -74,8 +90,13 @@
         value="{{form.height}}"
         bindinput="onBodyInput"
         data-field="height"
-        placeholder="选填，例如 175"
+        placeholder="选填，如 175"
       />
+      <view
+        class="vis-toggle {{form.publicFields.height ? 'vis-on' : 'vis-off'}}"
+        data-field="height"
+        bindtap="togglePublicField"
+      >{{form.publicFields.height ? '公开' : '不公开'}}</view>
     </view>
 
     <view class="form-line">
@@ -86,8 +107,13 @@
         value="{{form.weight}}"
         bindinput="onBodyInput"
         data-field="weight"
-        placeholder="选填，例如 65"
+        placeholder="选填，如 65"
       />
+      <view
+        class="vis-toggle {{form.publicFields.weight ? 'vis-on' : 'vis-off'}}"
+        data-field="weight"
+        bindtap="togglePublicField"
+      >{{form.publicFields.weight ? '公开' : '不公开'}}</view>
     </view>
 
     <view class="form-line">
@@ -98,14 +124,19 @@
         value="{{form.wingspan}}"
         bindinput="onBodyInput"
         data-field="wingspan"
-        placeholder="选填，例如 180"
+        placeholder="选填，如 180"
       />
+      <view
+        class="vis-toggle {{form.publicFields.wingspan ? 'vis-on' : 'vis-off'}}"
+        data-field="wingspan"
+        bindtap="togglePublicField"
+      >{{form.publicFields.wingspan ? '公开' : '不公开'}}</view>
     </view>
 
     <view class="ape-preview">
       <view>
         <view class="ape-title">Ape Index（臂展 − 身高）</view>
-        <view class="ape-sub">{{apeInfo.label}}</view>
+        <view class="ape-sub">{{form.publicFields.height && form.publicFields.wingspan ? apeInfo.label : '身高或臂展不公开，名片不展示猿指'}}</view>
       </view>
       <view class="ape-num">{{apeInfo.display}}</view>
     </view>
