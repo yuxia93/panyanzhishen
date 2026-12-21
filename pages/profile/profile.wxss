@@ -215,28 +215,53 @@
   line-height: 1.45;
 }
 
-.setting-toggle {
+.vis-switch-wrap {
   flex-shrink: 0;
-  width: 112rpx;
-  height: 58rpx;
-  line-height: 56rpx;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 96rpx;
+}
+
+.vis-switch {
+  width: 82rpx;
+  height: 44rpx;
   border-radius: 999rpx;
-  font-size: 24rpx;
-  font-weight: 500;
+  background-color: #DCE5E3;
+  padding: 4rpx;
   box-sizing: border-box;
+  transition: background-color 0.2s ease;
 }
 
-.setting-toggle-on {
-  background-color: #E6F7F4;
-  border: 1rpx solid #99DDD0;
-  color: #0D9488;
+.vis-switch-on {
+  background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%);
 }
 
-.setting-toggle-off {
-  background-color: #F1F5F9;
-  border: 1rpx solid #E2E8F0;
+.vis-switch-thumb {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background-color: #FFFFFF;
+  box-shadow: 0 2rpx 6rpx rgba(15, 23, 42, 0.16);
+  transform: translateX(0);
+  transition: transform 0.2s ease;
+}
+
+.vis-switch-on .vis-switch-thumb {
+  transform: translateX(38rpx);
+}
+
+.vis-switch-txt {
+  margin-top: 4rpx;
+  font-size: 19rpx;
+  font-weight: 400;
   color: #94A3B8;
+  line-height: 1.2;
+}
+
+.vis-txt-on {
+  color: #0D9488;
 }
 
 .setting-divider {

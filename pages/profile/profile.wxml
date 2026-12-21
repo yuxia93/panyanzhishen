@@ -105,11 +105,11 @@
         <view class="setting-title">公开攀岩日历</view>
         <view class="setting-sub">关闭后，关注你的岩友将无法查看你的攀爬日历与计划</view>
       </view>
-      <view
-        class="setting-toggle {{profile.calendarPublic !== false ? 'setting-toggle-on' : 'setting-toggle-off'}}"
-        bindtap="toggleCalendarPublic"
-      >
-        {{profile.calendarPublic !== false ? '公开' : '不公开'}}
+      <view class="vis-switch-wrap" bindtap="toggleCalendarPublic">
+        <view class="vis-switch {{profile.calendarPublic !== false ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{profile.calendarPublic !== false ? 'vis-txt-on' : ''}}">{{profile.calendarPublic !== false ? '公开' : '不公开'}}</text>
       </view>
     </view>
 

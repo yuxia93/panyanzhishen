@@ -35,7 +35,7 @@
   <view class="card">
     <view class="section-head">
       <view class="section-title">攀岩能力等级</view>
-      <view class="section-sub">点击右侧切换公开状态</view>
+      <view class="section-sub">右侧开关控制是否公开</view>
     </view>
 
     <view class="form-line">
@@ -43,11 +43,12 @@
       <picker mode="selector" range="{{boulderGrades}}" value="{{boulderIdx}}" bindchange="onBoulderChange" class="form-picker">
         <view class="picker-val">{{form.boulderLevel}} ▾</view>
       </picker>
-      <view
-        class="vis-toggle {{form.publicFields.boulderLevel ? 'vis-on' : 'vis-off'}}"
-        data-field="boulderLevel"
-        bindtap="togglePublicField"
-      >{{form.publicFields.boulderLevel ? '公开' : '不公开'}}</view>
+      <view class="vis-switch-wrap" data-field="boulderLevel" bindtap="togglePublicField">
+        <view class="vis-switch {{form.publicFields.boulderLevel ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{form.publicFields.boulderLevel ? 'vis-txt-on' : ''}}">{{form.publicFields.boulderLevel ? '公开' : '不公开'}}</text>
+      </view>
     </view>
 
     <view class="form-line">
@@ -55,11 +56,12 @@
       <picker mode="selector" range="{{routeGrades}}" value="{{leadIdx}}" bindchange="onLeadChange" class="form-picker">
         <view class="picker-val">{{form.leadLevel}} ▾</view>
       </picker>
-      <view
-        class="vis-toggle {{form.publicFields.leadLevel ? 'vis-on' : 'vis-off'}}"
-        data-field="leadLevel"
-        bindtap="togglePublicField"
-      >{{form.publicFields.leadLevel ? '公开' : '不公开'}}</view>
+      <view class="vis-switch-wrap" data-field="leadLevel" bindtap="togglePublicField">
+        <view class="vis-switch {{form.publicFields.leadLevel ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{form.publicFields.leadLevel ? 'vis-txt-on' : ''}}">{{form.publicFields.leadLevel ? '公开' : '不公开'}}</text>
+      </view>
     </view>
 
     <view class="form-line form-line-last">
@@ -67,11 +69,12 @@
       <picker mode="selector" range="{{routeGrades}}" value="{{topRopeIdx}}" bindchange="onTopRopeChange" class="form-picker">
         <view class="picker-val">{{form.topRopeLevel}} ▾</view>
       </picker>
-      <view
-        class="vis-toggle {{form.publicFields.topRopeLevel ? 'vis-on' : 'vis-off'}}"
-        data-field="topRopeLevel"
-        bindtap="togglePublicField"
-      >{{form.publicFields.topRopeLevel ? '公开' : '不公开'}}</view>
+      <view class="vis-switch-wrap" data-field="topRopeLevel" bindtap="togglePublicField">
+        <view class="vis-switch {{form.publicFields.topRopeLevel ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{form.publicFields.topRopeLevel ? 'vis-txt-on' : ''}}">{{form.publicFields.topRopeLevel ? '公开' : '不公开'}}</text>
+      </view>
     </view>
   </view>
 
@@ -79,7 +82,7 @@
   <view class="card">
     <view class="section-head">
       <view class="section-title">身体数据（均非必填）</view>
-      <view class="section-sub">仅公开项展示在资料卡中</view>
+      <view class="section-sub">仅开启公开的项展示在资料卡</view>
     </view>
 
     <view class="form-line">
@@ -92,11 +95,12 @@
         data-field="height"
         placeholder="选填，如 175"
       />
-      <view
-        class="vis-toggle {{form.publicFields.height ? 'vis-on' : 'vis-off'}}"
-        data-field="height"
-        bindtap="togglePublicField"
-      >{{form.publicFields.height ? '公开' : '不公开'}}</view>
+      <view class="vis-switch-wrap" data-field="height" bindtap="togglePublicField">
+        <view class="vis-switch {{form.publicFields.height ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{form.publicFields.height ? 'vis-txt-on' : ''}}">{{form.publicFields.height ? '公开' : '不公开'}}</text>
+      </view>
     </view>
 
     <view class="form-line">
@@ -109,11 +113,12 @@
         data-field="weight"
         placeholder="选填，如 65"
       />
-      <view
-        class="vis-toggle {{form.publicFields.weight ? 'vis-on' : 'vis-off'}}"
-        data-field="weight"
-        bindtap="togglePublicField"
-      >{{form.publicFields.weight ? '公开' : '不公开'}}</view>
+      <view class="vis-switch-wrap" data-field="weight" bindtap="togglePublicField">
+        <view class="vis-switch {{form.publicFields.weight ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{form.publicFields.weight ? 'vis-txt-on' : ''}}">{{form.publicFields.weight ? '公开' : '不公开'}}</text>
+      </view>
     </view>
 
     <view class="form-line">
@@ -126,11 +131,12 @@
         data-field="wingspan"
         placeholder="选填，如 180"
       />
-      <view
-        class="vis-toggle {{form.publicFields.wingspan ? 'vis-on' : 'vis-off'}}"
-        data-field="wingspan"
-        bindtap="togglePublicField"
-      >{{form.publicFields.wingspan ? '公开' : '不公开'}}</view>
+      <view class="vis-switch-wrap" data-field="wingspan" bindtap="togglePublicField">
+        <view class="vis-switch {{form.publicFields.wingspan ? 'vis-switch-on' : ''}}">
+          <view class="vis-switch-thumb"></view>
+        </view>
+        <text class="vis-switch-txt {{form.publicFields.wingspan ? 'vis-txt-on' : ''}}">{{form.publicFields.wingspan ? '公开' : '不公开'}}</text>
+      </view>
     </view>
 
     <view class="ape-preview">
