@@ -74,7 +74,7 @@ Page({
         calendarPublic: next
       });
       wx.showToast({
-        title: next ? '攀岩日历已设为公开' : '攀岩日历已设为不公开',
+        title: next ? '已设为公开' : '已设为不公开',
         icon: 'success'
       });
     } catch (err) {

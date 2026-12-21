@@ -567,7 +567,7 @@ Page({
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '已加入我的攀岩计划' : '加入云端失败，请重试',
+      title: ok ? '已加入计划' : '加入云端失败，请重试',
       icon: ok ? 'success' : 'none'
     });
   },
