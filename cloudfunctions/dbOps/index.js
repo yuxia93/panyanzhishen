@@ -1,5 +1,6 @@
-// 云函数入口文件：数据库集合初始化 + 好友关系与私密留言服务端逻辑
+// 云函数入口文件：负责集合初始化、岩圈专属 ID 生成/搜索、关注关系、只读岩友主页及文本内容安全检测
 const cloud = require('wx-server-sdk');
+const crypto = require('crypto');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
@@ -8,23 +9,25 @@ const COLLECTIONS = [
   'pyzs_hang_tests',
   'pyzs_calendar_logs',
   'pyzs_calendar_plans',
+  'pyzs_follows',
   'pyzs_friends',
   'pyzs_messages'
 ];
 
+const ID_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // 去掉易混淆的 I / L / O
+const ID_DIGITS = '23456789';                 // 去掉易混淆的 0 / 1
+const ID_ALL = ID_LETTERS + ID_DIGITS;
+
+const DEFAULT_PUBLIC_FIELDS = {
+  boulderLevel: true,
+  leadLevel: true,
+  topRopeLevel: true,
+  height: true,
+  weight: true,
+  wingspan: true
+};
+
 const ensuredSet = new Set();
-
-function makePairKey(a, b) {
-  return [String(a), String(b)].sort().join('__');
-}
-
-function getBeijingTodayStr() {
-  const bj = new Date(Date.now() + 8 * 60 * 60 * 1000);
-  const y = bj.getUTCFullYear();
-  const m = String(bj.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(bj.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 async function ensureCollection(db, name) {
   if (ensuredSet.has(name)) return;
@@ -36,13 +39,56 @@ async function ensureCollection(db, name) {
   ensuredSet.add(name);
 }
 
-async function fetchAllWhere(db, collectionName, whereObj, orderField = 'createdAt', orderDir = 'desc') {
+function getBeijingTodayStr() {
+  const now = new Date(Date.now() + 8 * 3600 * 1000);
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function makeFollowKey(followerOpenid, targetOpenid) {
+  return `${followerOpenid}__${targetOpenid}`;
+}
+
+function makeFriendPairKey(a, b) {
+  return [a, b].sort().join('__');
+}
+
+function randomChar(alphabet) {
+  return alphabet[crypto.randomInt(0, alphabet.length)];
+}
+
+/**
+ * 生成 8 位由大写英文字母 + 数字组成的唯一岩友 ID（至少含 2 个字母和 2 个数字）
+ */
+function generateClimberId() {
+  const chars = [
+    randomChar(ID_LETTERS),
+    randomChar(ID_LETTERS),
+    randomChar(ID_DIGITS),
+    randomChar(ID_DIGITS),
+    randomChar(ID_ALL),
+    randomChar(ID_ALL),
+    randomChar(ID_ALL),
+    randomChar(ID_ALL)
+  ];
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+async function fetchAllWhere(db, collectionName, whereCond, orderField = '', orderDir = 'desc') {
   const pageSize = 100;
-  const all = [];
   let skip = 0;
+  const all = [];
 
   while (true) {
-    let query = db.collection(collectionName).where(whereObj);
+    let query = db.collection(collectionName).where(whereCond);
     if (orderField) {
       query = query.orderBy(orderField, orderDir);
     }
@@ -55,26 +101,26 @@ async function fetchAllWhere(db, collectionName, whereObj, orderField = 'created
   return all;
 }
 
-async function getProfileByOpenid(db, openid) {
-  let doc = null;
-  try {
-    const res = await db
-      .collection('pyzs_profiles')
-      .where({ _openid: openid })
-      .limit(1)
-      .get();
-    doc = res && res.data && res.data[0];
-  } catch (e) {}
-
-  const rawPub = (doc && doc.publicFields && typeof doc.publicFields === 'object') ? doc.publicFields : {};
-  const publicFields = {
-    boulderLevel: rawPub.boulderLevel !== false,
-    leadLevel: rawPub.leadLevel !== false,
-    topRopeLevel: rawPub.topRopeLevel !== false,
-    height: rawPub.height !== false,
-    weight: rawPub.weight !== false,
-    wingspan: rawPub.wingspan !== false
+function normalizePublicFields(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    boulderLevel: src.boulderLevel !== false,
+    leadLevel: src.leadLevel !== false,
+    topRopeLevel: src.topRopeLevel !== false,
+    height: src.height !== false,
+    weight: src.weight !== false,
+    wingspan: src.wingspan !== false
   };
+}
+
+/**
+ * 构建对外公开的用户资料视图：
+ * 1. 严格隐藏未公开的攀岩能力与身体数据；
+ * 2. 严格不返回 climberId（任何他人视角均无法获取用户 ID）。
+ */
+function buildPublicProfile(openid, doc) {
+  const publicFields = normalizePublicFields(doc && doc.publicFields);
+  const calendarPublic = doc ? doc.calendarPublic !== false : true;
 
   return {
     openid,
@@ -87,14 +133,178 @@ async function getProfileByOpenid(db, openid) {
     height: publicFields.height ? ((doc && doc.height) || '') : '',
     weight: publicFields.weight ? ((doc && doc.weight) || '') : '',
     wingspan: publicFields.wingspan ? ((doc && doc.wingspan) || '') : '',
-    publicFields
+    publicFields,
+    calendarPublic
   };
 }
 
-async function findFriendship(db, openidA, openidB) {
-  await ensureCollection(db, 'pyzs_friends');
-  const pairKey = makePairKey(openidA, openidB);
-  const res = await db.collection('pyzs_friends').where({ pairKey }).limit(1).get();
+async function getRawProfileDoc(db, openid) {
+  try {
+    const res = await db
+      .collection('pyzs_profiles')
+      .where({ _openid: openid })
+      .limit(1)
+      .get();
+    return (res && res.data && res.data[0]) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function getPublicProfileByOpenid(db, openid) {
+  const doc = await getRawProfileDoc(db, openid);
+  return buildPublicProfile(openid, doc);
+}
+
+async function allocateUniqueClimberId(db, excludeId = '') {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const candidate = generateClimberId();
+    if (excludeId && candidate === excludeId) continue;
+    try {
+      const check = await db
+        .collection('pyzs_profiles')
+        .where({ climberId: candidate })
+        .limit(1)
+        .get();
+      if (!check || !check.data || check.data.length === 0) {
+        return candidate;
+      }
+    } catch (e) {
+      return candidate;
+    }
+  }
+  let fallback = generateClimberId();
+  while (excludeId && fallback === excludeId) {
+    fallback = generateClimberId();
+  }
+  return fallback;
+}
+
+/**
+ * 为当前登录用户确保存在唯一的数字+英文 ID（仅返回给自己）
+ */
+async function ensureMyId(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_profiles');
+
+  const existing = await getRawProfileDoc(db, myOpenid);
+  if (existing && existing.climberId) {
+    return {
+      code: 0,
+      myOpenid,
+      climberId: existing.climberId
+    };
+  }
+
+  const climberId = await allocateUniqueClimberId(db);
+  const now = Date.now();
+
+  if (existing && existing._id) {
+    await db.collection('pyzs_profiles').doc(existing._id).update({
+      data: {
+        climberId,
+        updatedAt: now
+      }
+    });
+  } else {
+    await db.collection('pyzs_profiles').add({
+      data: {
+        _openid: myOpenid,
+        climberId,
+        avatarUrl: '/images/default-avatar.png',
+        nickname: '攀岩之神',
+        city: [],
+        boulderLevel: 'V3',
+        leadLevel: '5.10d',
+        topRopeLevel: '5.11a',
+        height: '',
+        weight: '',
+        wingspan: '',
+        publicFields: { ...DEFAULT_PUBLIC_FIELDS },
+        calendarPublic: true,
+        recentGyms: [],
+        createdAt: now,
+        updatedAt: now
+      }
+    });
+  }
+
+  return {
+    code: 0,
+    myOpenid,
+    climberId
+  };
+}
+
+/**
+ * 重新生成当前用户的专属 ID，并静默清空所有已关注自己的人（对方需重新搜索并关注）
+ */
+async function regenerateMyId(myOpenid) {
+  const db = cloud.database();
+  await Promise.all([
+    ensureCollection(db, 'pyzs_profiles'),
+    ensureCollection(db, 'pyzs_follows')
+  ]);
+
+  const existing = await getRawProfileDoc(db, myOpenid);
+  const oldClimberId = (existing && existing.climberId) || '';
+  const climberId = await allocateUniqueClimberId(db, oldClimberId);
+  const now = Date.now();
+
+  if (existing && existing._id) {
+    await db.collection('pyzs_profiles').doc(existing._id).update({
+      data: {
+        climberId,
+        updatedAt: now
+      }
+    });
+  } else {
+    await db.collection('pyzs_profiles').add({
+      data: {
+        _openid: myOpenid,
+        climberId,
+        avatarUrl: '/images/default-avatar.png',
+        nickname: '攀岩之神',
+        city: [],
+        boulderLevel: 'V3',
+        leadLevel: '5.10d',
+        topRopeLevel: '5.11a',
+        height: '',
+        weight: '',
+        wingspan: '',
+        publicFields: { ...DEFAULT_PUBLIC_FIELDS },
+        calendarPublic: true,
+        recentGyms: [],
+        createdAt: now,
+        updatedAt: now
+      }
+    });
+  }
+
+  // 清空所有已关注当前用户的关注记录（静默处理，不发送任何通知）
+  let removedFollowers = 0;
+  for (let i = 0; i < 50; i += 1) {
+    const rmRes = await db
+      .collection('pyzs_follows')
+      .where({ targetOpenid: myOpenid })
+      .remove();
+    const removed = (rmRes && rmRes.stats && rmRes.stats.removed) || 0;
+    removedFollowers += removed;
+    if (removed === 0) break;
+  }
+
+  return {
+    code: 0,
+    myOpenid,
+    climberId,
+    removedFollowers
+  };
+}
+
+async function findFollow(db, followerOpenid, targetOpenid) {
+  await ensureCollection(db, 'pyzs_follows');
+  const pairKey = makeFollowKey(followerOpenid, targetOpenid);
+  const res = await db.collection('pyzs_follows').where({ pairKey }).limit(1).get();
   return (res && res.data && res.data[0]) || null;
 }
 
@@ -135,12 +345,282 @@ async function clearUserData(openid) {
   return { code: 0, deleted };
 }
 
+/**
+ * 通过数字+英文 ID 精确搜索岩友（返回公开档案，不暴露目标用户 ID）
+ */
+async function searchUserById(myOpenid, rawId) {
+  const normalized = String(rawId || '').trim().toUpperCase();
+  if (!normalized || !/^[A-Z0-9]{4,16}$/.test(normalized)) {
+    return { code: 400, message: '请输入正确的字母+数字 ID' };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_profiles');
+
+  const res = await db
+    .collection('pyzs_profiles')
+    .where({ climberId: normalized })
+    .limit(1)
+    .get();
+  const doc = res && res.data && res.data[0];
+
+  if (!doc || !doc._openid) {
+    return { code: 0, found: false };
+  }
+
+  const targetOpenid = doc._openid;
+  const isSelf = targetOpenid === myOpenid;
+  const existingFollow = isSelf ? null : await findFollow(db, myOpenid, targetOpenid);
+
+  return {
+    code: 0,
+    found: true,
+    isSelf,
+    isFollowed: Boolean(existingFollow),
+    user: buildPublicProfile(targetOpenid, doc)
+  };
+}
+
+async function followUser(myOpenid, targetOpenid) {
+  const targetId = String(targetOpenid || '').trim();
+  if (!targetId) {
+    return { code: 400, message: '缺少目标用户标识' };
+  }
+  if (targetId === myOpenid) {
+    return { code: 400, message: '不能关注自己' };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+
+  const existing = await findFollow(db, myOpenid, targetId);
+  if (!existing) {
+    await db.collection('pyzs_follows').add({
+      data: {
+        pairKey: makeFollowKey(myOpenid, targetId),
+        followerOpenid: myOpenid,
+        targetOpenid: targetId,
+        createdAt: Date.now()
+      }
+    });
+  }
+
+  const user = await getPublicProfileByOpenid(db, targetId);
+  return {
+    code: 0,
+    alreadyFollowed: Boolean(existing),
+    user
+  };
+}
+
+async function unfollowUser(myOpenid, targetOpenid) {
+  const targetId = String(targetOpenid || '').trim();
+  if (!targetId) return { code: 400, message: '缺少目标用户标识' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+  const pairKey = makeFollowKey(myOpenid, targetId);
+  const res = await db.collection('pyzs_follows').where({ pairKey }).get();
+  const docs = (res && res.data) || [];
+
+  await Promise.all(
+    docs.map((d) => db.collection('pyzs_follows').doc(d._id).remove().catch(() => {}))
+  );
+  return { code: 0 };
+}
+
+async function listFollowing(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+
+  const followDocs = await fetchAllWhere(db, 'pyzs_follows', { followerOpenid: myOpenid }, 'createdAt', 'desc');
+
+  const seen = new Set();
+  const uniqueFollows = [];
+  followDocs.forEach((doc) => {
+    if (!doc || !doc.targetOpenid || seen.has(doc.targetOpenid)) return;
+    seen.add(doc.targetOpenid);
+    uniqueFollows.push(doc);
+  });
+
+  const following = await Promise.all(
+    uniqueFollows.map(async (f) => {
+      const profile = await getPublicProfileByOpenid(db, f.targetOpenid);
+      return {
+        ...profile,
+        followedAt: f.createdAt || 0
+      };
+    })
+  );
+
+  return {
+    code: 0,
+    myOpenid,
+    following
+  };
+}
+
+/**
+ * 获取关注当前用户的岩友列表（不暴露对方 ID）
+ */
+async function listFollowers(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+
+  const followDocs = await fetchAllWhere(db, 'pyzs_follows', { targetOpenid: myOpenid }, 'createdAt', 'desc');
+
+  const seen = new Set();
+  const uniqueFollowers = [];
+  followDocs.forEach((doc) => {
+    if (!doc || !doc.followerOpenid || doc.followerOpenid === myOpenid || seen.has(doc.followerOpenid)) return;
+    seen.add(doc.followerOpenid);
+    uniqueFollowers.push(doc);
+  });
+
+  const followers = await Promise.all(
+    uniqueFollowers.map(async (f) => {
+      const doc = await getRawProfileDoc(db, f.followerOpenid);
+      return {
+        openid: f.followerOpenid,
+        avatarUrl: (doc && doc.avatarUrl) || '/images/default-avatar.png',
+        nickname: (doc && doc.nickname) || '攀岩岩友',
+        followedAt: f.createdAt || 0
+      };
+    })
+  );
+
+  return {
+    code: 0,
+    myOpenid,
+    followers
+  };
+}
+
+/**
+ * 手动静默移除某个关注自己的岩友（不会通知对方）
+ */
+async function removeFollower(myOpenid, followerOpenid) {
+  const followerId = String(followerOpenid || '').trim();
+  if (!followerId) return { code: 400, message: '缺少目标用户标识' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_follows');
+
+  const rmRes = await db
+    .collection('pyzs_follows')
+    .where({ followerOpenid: followerId, targetOpenid: myOpenid })
+    .remove();
+
+  return {
+    code: 0,
+    removed: (rmRes && rmRes.stats && rmRes.stats.removed) || 0
+  };
+}
+
+async function getUserDetail(myOpenid, targetOpenid) {
+  const targetId = String(targetOpenid || '').trim();
+  if (!targetId) return { code: 400, message: '缺少岩友标识' };
+
+  const db = cloud.database();
+  const [followRel, rawDoc, hangDocs] = await Promise.all([
+    targetId === myOpenid ? Promise.resolve(null) : findFollow(db, myOpenid, targetId),
+    getRawProfileDoc(db, targetId),
+    fetchAllWhere(db, 'pyzs_hang_tests', { _openid: targetId }, 'createdAt', 'desc').catch(() => [])
+  ]);
+
+  const profile = buildPublicProfile(targetId, rawDoc);
+  const calendarPublic = profile.calendarPublic !== false;
+
+  const logsMap = {};
+  const plansMap = {};
+  const gymSet = new Set();
+  let totalRoutes = 0;
+
+  // 仅当对方将攀岩日历设为公开时，才读取并返回非秘密的打卡与计划
+  if (calendarPublic) {
+    const [logDocs, planDocs] = await Promise.all([
+      fetchAllWhere(db, 'pyzs_calendar_logs', { _openid: targetId }, 'createdAt', 'desc').catch(() => []),
+      fetchAllWhere(db, 'pyzs_calendar_plans', { _openid: targetId }, 'createdAt', 'desc').catch(() => [])
+    ]);
+
+    logDocs.forEach((d) => {
+      if (d.isSecret) return;
+      const dateKey = d.date;
+      if (!dateKey) return;
+      if (!logsMap[dateKey]) logsMap[dateKey] = [];
+      if (d.gym) gymSet.add(d.gym);
+      const routes = Array.isArray(d.routes) ? d.routes : [];
+      totalRoutes += routes.length;
+      logsMap[dateKey].push({
+        id: d._id,
+        date: dateKey,
+        gym: d.gym || '未命名岩馆',
+        routes,
+        images: Array.isArray(d.images) ? d.images : [],
+        notes: d.notes || ''
+      });
+    });
+
+    const todayStr = getBeijingTodayStr();
+    planDocs.forEach((d) => {
+      if (d.isSecret) return;
+      const dateKey = d.date;
+      if (!dateKey || dateKey < todayStr) return;
+      if (!plansMap[dateKey]) plansMap[dateKey] = [];
+      plansMap[dateKey].push({
+        id: d._id,
+        date: dateKey,
+        gym: d.gym || '待定岩馆',
+        timeSlot: d.timeSlot || '时间待定',
+        goal: d.goal || ''
+      });
+    });
+  }
+
+  // 最长悬挂：仅统计任意抓握方式 20mm 自重悬挂的最长测验记录（排除 120mm / 200mm / 1.20mm / 20mmm 等）
+  const bestHang = hangDocs
+    .filter((t) => {
+      if (!t) return false;
+      const load = String(t.load || '自重').trim();
+      if (load !== '自重') return false;
+      const normalized = String(t.grip || '').replace(/[\uFF01-\uFF5E]/g, (ch) =>
+        String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)
+      );
+      return /(?:^|[^\d.])20\s*(?:mm(?=$|[^a-zA-Z\d])|毫米)/i.test(normalized);
+    })
+    .reduce((m, t) => Math.max(m, Number(t.durationSec) || 0), 0);
+
+  return {
+    code: 0,
+    myOpenid,
+    isSelf: targetId === myOpenid,
+    isFollowed: Boolean(followRel),
+    calendarPublic,
+    profile,
+    career: {
+      climbDays: calendarPublic ? Object.keys(logsMap).length : null,
+      gymCount: calendarPublic ? gymSet.size : null,
+      totalRoutes: calendarPublic ? totalRoutes : null,
+      bestHangStr: bestHang > 0 ? `${bestHang.toFixed(1)}s` : '--'
+    },
+    logsMap,
+    plansMap
+  };
+}
+
+// ================= 体验版兼容接口（好友关系 + 双方私密留言） =================
+async function findFriendship(db, openidA, openidB) {
+  await ensureCollection(db, 'pyzs_friends');
+  const pairKey = makeFriendPairKey(openidA, openidB);
+  const res = await db.collection('pyzs_friends').where({ pairKey }).limit(1).get();
+  return (res && res.data && res.data[0]) || null;
+}
+
 async function listFriends(myOpenid) {
   const db = cloud.database();
   await ensureCollection(db, 'pyzs_friends');
   await ensureCollection(db, 'pyzs_messages');
 
-  // 使用简单标量等值查询并合并，完美兼容 MongoDB 与 PostgreSQL(pgdoc)
   const [listA, listB] = await Promise.all([
     fetchAllWhere(db, 'pyzs_friends', { userA: myOpenid }),
     fetchAllWhere(db, 'pyzs_friends', { userB: myOpenid })
@@ -154,15 +634,12 @@ async function listFriends(myOpenid) {
     friendships.push(doc);
   });
 
-  friendships.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-
   const friends = await Promise.all(
     friendships.map(async (f) => {
       const friendOpenid = f.userA === myOpenid ? f.userB : f.userA;
-      const [profile, latestMsgRes] = await Promise.all([
-        getProfileByOpenid(db, friendOpenid),
-        db
-          .collection('pyzs_messages')
+      const [profile, latestRes] = await Promise.all([
+        getPublicProfileByOpenid(db, friendOpenid),
+        db.collection('pyzs_messages')
           .where({ pairKey: f.pairKey })
           .orderBy('createdAt', 'desc')
           .limit(1)
@@ -170,19 +647,19 @@ async function listFriends(myOpenid) {
           .catch(() => ({ data: [] }))
       ]);
 
-      const latest = latestMsgRes && latestMsgRes.data && latestMsgRes.data[0];
-      // 双重隐私校验：只返回我与该好友之间的最新一条留言
-      const safeLatest = latest && (latest.fromOpenid === myOpenid || latest.toOpenid === myOpenid)
-        ? {
-            content: latest.content,
-            fromMe: latest.fromOpenid === myOpenid,
-            createdAt: latest.createdAt || 0
-          }
-        : null;
+      const latest = latestRes && latestRes.data && latestRes.data[0];
+      const safeLatest =
+        latest && (latest.fromOpenid === myOpenid || latest.toOpenid === myOpenid)
+          ? {
+              content: latest.content || '',
+              fromMe: latest.fromOpenid === myOpenid,
+              createdAt: latest.createdAt || 0
+            }
+          : null;
 
       return {
         ...profile,
-        friendSince: f.createdAt || 0,
+        since: f.createdAt || 0,
         latestMessage: safeLatest
       };
     })
@@ -207,7 +684,7 @@ async function getInviteInfo(myOpenid, fromOpenid) {
   const db = cloud.database();
   const [existing, inviter] = await Promise.all([
     findFriendship(db, myOpenid, inviterId),
-    getProfileByOpenid(db, inviterId)
+    getPublicProfileByOpenid(db, inviterId)
   ]);
 
   return {
@@ -245,7 +722,7 @@ async function acceptInvite(myOpenid, fromOpenid) {
     });
   }
 
-  const friend = await getProfileByOpenid(db, inviterId);
+  const friend = await getPublicProfileByOpenid(db, inviterId);
   return {
     code: 0,
     alreadyFriends: Boolean(existing),
@@ -259,7 +736,7 @@ async function removeFriend(myOpenid, friendOpenid) {
 
   const db = cloud.database();
   await ensureCollection(db, 'pyzs_friends');
-  const pairKey = makePairKey(myOpenid, targetId);
+  const pairKey = makeFriendPairKey(myOpenid, targetId);
   const res = await db.collection('pyzs_friends').where({ pairKey }).get();
   const docs = (res && res.data) || [];
 
@@ -281,69 +758,14 @@ async function getFriendDetail(myOpenid, friendOpenid) {
 
   await ensureCollection(db, 'pyzs_messages');
 
-  const pairKey = makePairKey(myOpenid, targetId);
-  const [profile, logDocs, planDocs, hangDocs, msgDocs] = await Promise.all([
-    getProfileByOpenid(db, targetId),
-    fetchAllWhere(db, 'pyzs_calendar_logs', { _openid: targetId }, 'createdAt', 'desc').catch(() => []),
-    fetchAllWhere(db, 'pyzs_calendar_plans', { _openid: targetId }, 'createdAt', 'desc').catch(() => []),
-    fetchAllWhere(db, 'pyzs_hang_tests', { _openid: targetId }, 'createdAt', 'desc').catch(() => []),
+  const pairKey = makeFriendPairKey(myOpenid, targetId);
+  const [detailRes, msgDocs] = await Promise.all([
+    getUserDetail(myOpenid, targetId),
     fetchAllWhere(db, 'pyzs_messages', { pairKey }, 'createdAt', 'desc').catch(() => [])
   ]);
 
-  const logsMap = {};
-  const gymSet = new Set();
-  let totalRoutes = 0;
+  if (detailRes.code !== 0) return detailRes;
 
-  logDocs.forEach((d) => {
-    // 秘密打卡仅本人可见，好友侧严格过滤且不计入好友可见统计
-    if (d.isSecret) return;
-    const dateKey = d.date;
-    if (!dateKey) return;
-    if (!logsMap[dateKey]) logsMap[dateKey] = [];
-    if (d.gym) gymSet.add(d.gym);
-    const routes = Array.isArray(d.routes) ? d.routes : [];
-    totalRoutes += routes.length;
-    logsMap[dateKey].push({
-      id: d._id,
-      date: dateKey,
-      gym: d.gym || '未命名岩馆',
-      routes,
-      images: Array.isArray(d.images) ? d.images : [],
-      notes: d.notes || ''
-    });
-  });
-
-  const todayStr = getBeijingTodayStr();
-  const plansMap = {};
-  planDocs.forEach((d) => {
-    // 秘密计划仅本人可见，好友侧严格过滤
-    if (d.isSecret) return;
-    const dateKey = d.date;
-    if (!dateKey || dateKey < todayStr) return;
-    if (!plansMap[dateKey]) plansMap[dateKey] = [];
-    plansMap[dateKey].push({
-      id: d._id,
-      date: dateKey,
-      gym: d.gym || '待定岩馆',
-      timeSlot: d.timeSlot || '时间待定',
-      goal: d.goal || ''
-    });
-  });
-
-  // 最长悬挂：仅统计任意抓握方式 20mm 自重悬挂的最长测验记录（排除 120mm / 200mm / 1.20mm / 20mmm 等）
-  const bestHang = hangDocs
-    .filter((t) => {
-      if (!t) return false;
-      const load = String(t.load || '自重').trim();
-      if (load !== '自重') return false;
-      const normalized = String(t.grip || '').replace(/[\uFF01-\uFF5E]/g, (ch) =>
-        String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)
-      );
-      return /(?:^|[^\d.])20\s*(?:mm(?=$|[^a-zA-Z\d])|毫米)/i.test(normalized);
-    })
-    .reduce((m, t) => Math.max(m, Number(t.durationSec) || 0), 0);
-
-  // 严格隐私过滤：仅返回自己发给该好友的 + 该好友发给自己的留言，绝不泄露第三方留言
   const messages = msgDocs
     .filter((m) =>
       (m.fromOpenid === myOpenid && m.toOpenid === targetId) ||
@@ -361,52 +783,17 @@ async function getFriendDetail(myOpenid, friendOpenid) {
   return {
     code: 0,
     myOpenid,
-    profile,
+    profile: detailRes.profile,
     career: {
-      climbDays: Object.keys(logsMap).length,
-      gymCount: gymSet.size,
-      totalRoutes,
-      bestHangStr: bestHang > 0 ? `${bestHang.toFixed(1)}s` : '--'
+      climbDays: detailRes.career.climbDays || 0,
+      gymCount: detailRes.career.gymCount || 0,
+      totalRoutes: detailRes.career.totalRoutes || 0,
+      bestHangStr: detailRes.career.bestHangStr || '--'
     },
-    logsMap,
-    plansMap,
+    logsMap: detailRes.logsMap,
+    plansMap: detailRes.plansMap,
     messages
   };
-}
-
-async function checkTextSecurity(openid, content, scene = 2) {
-  const text = String(content || '').trim();
-  if (!text) return { pass: true };
-
-  try {
-    const res = await cloud.openapi.security.msgSecCheck({
-      openid,
-      scene: Number(scene) || 2,
-      version: 2,
-      content: text
-    });
-    const suggest = res && res.result && res.result.suggest;
-    if (suggest && suggest !== 'pass') {
-      return {
-        pass: false,
-        suggest,
-        message: '内容包含违规或敏感信息，请修改后重试'
-      };
-    }
-    return { pass: true, suggest: suggest || 'pass' };
-  } catch (err) {
-    const errCode = err && err.errCode;
-    const errMsg = String((err && err.errMsg) || '');
-    if (errCode === 87014 || errMsg.includes('87014') || errMsg.includes('risky')) {
-      return {
-        pass: false,
-        suggest: 'risky',
-        message: '内容包含违规或敏感信息，请修改后重试'
-      };
-    }
-    console.warn('[dbOps] msgSecCheck error:', errCode, errMsg);
-    return { pass: true, skipped: true };
-  }
 }
 
 async function sendMessage(myOpenid, toOpenid, content) {
@@ -429,7 +816,6 @@ async function sendMessage(myOpenid, toOpenid, content) {
     return { code: 403, message: '仅互为好友后才能留言' };
   }
 
-  // 微信官方免费文本内容安全检测（v2，场景 2：评论/留言）
   const sec = await checkTextSecurity(myOpenid, text, 2);
   if (!sec.pass) {
     return { code: 422, message: sec.message };
@@ -438,7 +824,7 @@ async function sendMessage(myOpenid, toOpenid, content) {
   await ensureCollection(db, 'pyzs_messages');
 
   const payload = {
-    pairKey: makePairKey(myOpenid, targetId),
+    pairKey: makeFriendPairKey(myOpenid, targetId),
     fromOpenid: myOpenid,
     toOpenid: targetId,
     content: text,
@@ -464,7 +850,6 @@ async function listMyMessages(myOpenid) {
   const db = cloud.database();
   await ensureCollection(db, 'pyzs_messages');
 
-  // 严格只查：自己发给别人的 + 别人发给自己的
   const [sentDocs, recvDocs] = await Promise.all([
     fetchAllWhere(db, 'pyzs_messages', { fromOpenid: myOpenid }, 'createdAt', 'desc'),
     fetchAllWhere(db, 'pyzs_messages', { toOpenid: myOpenid }, 'createdAt', 'desc')
@@ -488,7 +873,7 @@ async function listMyMessages(myOpenid) {
   const profileMap = {};
   await Promise.all(
     peerIds.map(async (pid) => {
-      profileMap[pid] = await getProfileByOpenid(db, pid);
+      profileMap[pid] = await getPublicProfileByOpenid(db, pid);
     })
   );
 
@@ -537,6 +922,41 @@ async function deleteMessage(myOpenid, messageId) {
   return { code: 0 };
 }
 
+async function checkTextSecurity(openid, content, scene = 2) {
+  const text = String(content || '').trim();
+  if (!text) return { pass: true };
+
+  try {
+    const res = await cloud.openapi.security.msgSecCheck({
+      openid,
+      scene: Number(scene) || 2,
+      version: 2,
+      content: text
+    });
+    const suggest = res && res.result && res.result.suggest;
+    if (suggest && suggest !== 'pass') {
+      return {
+        pass: false,
+        suggest,
+        message: '内容包含违规或敏感信息，请修改后重试'
+      };
+    }
+    return { pass: true, suggest: suggest || 'pass' };
+  } catch (err) {
+    const errCode = err && err.errCode;
+    const errMsg = String((err && err.errMsg) || '');
+    if (errCode === 87014 || errMsg.includes('87014') || errMsg.includes('risky')) {
+      return {
+        pass: false,
+        suggest: 'risky',
+        message: '内容包含违规或敏感信息，请修改后重试'
+      };
+    }
+    console.warn('[dbOps] msgSecCheck error:', errCode, errMsg);
+    return { pass: true, skipped: true };
+  }
+}
+
 // 云函数入口函数
 exports.main = async (event = {}) => {
   const wxContext = cloud.getWXContext();
@@ -551,6 +971,26 @@ exports.main = async (event = {}) => {
   }
 
   switch (action) {
+    // 岩圈 / 关注 / 专属 ID（正式版 & 开发版）
+    case 'ensureMyId':
+      return ensureMyId(myOpenid);
+    case 'regenerateMyId':
+      return regenerateMyId(myOpenid);
+    case 'searchUserById':
+      return searchUserById(myOpenid, event.climberId);
+    case 'followUser':
+      return followUser(myOpenid, event.targetOpenid);
+    case 'unfollowUser':
+      return unfollowUser(myOpenid, event.targetOpenid);
+    case 'listFollowing':
+      return listFollowing(myOpenid);
+    case 'listFollowers':
+      return listFollowers(myOpenid);
+    case 'removeFollower':
+      return removeFollower(myOpenid, event.followerOpenid);
+    case 'getUserDetail':
+      return getUserDetail(myOpenid, event.targetOpenid);
+    // 好友 / 留言（体验版 play 兼容）
     case 'listFriends':
       return listFriends(myOpenid);
     case 'getInviteInfo':
@@ -567,6 +1007,7 @@ exports.main = async (event = {}) => {
       return listMyMessages(myOpenid);
     case 'deleteMessage':
       return deleteMessage(myOpenid, event.messageId);
+    // 公共文本内容安全检测
     case 'checkText': {
       const sec = await checkTextSecurity(myOpenid, event.content, event.scene || 2);
       if (!sec.pass) {
