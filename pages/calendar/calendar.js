@@ -501,7 +501,7 @@ Page({
     });
   },
 
-  // 微信好友分享当天计划
+  // 微信好友分享：将约攀计划发送给好友，对方点击即可一键加入
   onShareAppMessage(res) {
     const profile = storage.getProfile();
     const sender = profile.nickname || '岩友';

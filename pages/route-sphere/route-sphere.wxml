@@ -1,0 +1,806 @@
+<view class="sphere-page">
+  <!-- 全屏 3D 球形画布（仅展示未完成线路；打开弹窗/收集册/晋升动画时暂停并退让，确保绝不遮挡） -->
+  <canvas
+    id="sphereCanvas"
+    type="2d"
+    class="sphere-canvas {{isCanvasHidden ? 'sphere-canvas-hidden' : ''}}"
+    bindtouchstart="onCanvasTouchStart"
+    bindtouchmove="onCanvasTouchMove"
+    bindtouchend="onCanvasTouchEnd"
+    bindtouchcancel="onCanvasTouchEnd"
+  ></canvas>
+
+  <!-- 顶部栏：左侧状态提示 + 右侧快捷翻开收集册战绩页 -->
+  <view class="sphere-top-bar" wx:if="{{!loading}}">
+    <view class="hud-pill">
+      <view class="hud-dot"></view>
+      <text wx:if="{{pendingRoutes.length > 0}}" class="hud-text">待攀 {{pendingRoutes.length}} 条</text>
+      <text wx:elif="{{completedRoutes.length > 0}}" class="hud-text">全部已完攀</text>
+      <text wx:else class="hud-text">待添加线路</text>
+    </view>
+
+    <view class="stats-entry-pill" hover-class="dock-btn-hover" bindtap="openBookStats">
+      <view class="stats-bars">
+        <view class="stats-bar stats-bar-1"></view>
+        <view class="stats-bar stats-bar-2"></view>
+        <view class="stats-bar stats-bar-3"></view>
+      </view>
+      <text class="stats-entry-txt">{{rankInfo.label}}</text>
+      <text class="stats-entry-pts">{{minorPoints}}分</text>
+      <text class="stats-entry-arrow">›</text>
+    </view>
+  </view>
+
+  <!-- 加载提示 -->
+  <view wx:if="{{loading}}" class="center-overlay">
+    <view class="state-card">
+      <view class="state-title">正在加载线路星球...</view>
+    </view>
+  </view>
+
+  <!-- 空状态：完全暂无线路 -->
+  <view wx:elif="{{routes.length === 0}}" class="center-overlay">
+    <view class="state-card">
+      <view class="empty-orb">
+        <view class="empty-orb-ring"></view>
+      </view>
+      <view class="state-title">还没有线路</view>
+      <view class="state-sub">点击下方「+ 新增线路」记录抱石或难度线，即可在这里浏览和分享</view>
+    </view>
+  </view>
+
+  <!-- 空状态：全部已完攀 -->
+  <view wx:elif="{{pendingRoutes.length === 0}}" class="center-overlay">
+    <view class="state-card">
+      <view class="empty-orb empty-orb-done">
+        <text class="empty-orb-check">✓</text>
+      </view>
+      <view class="state-title">线路已全部完攀</view>
+      <view class="state-sub">已收录 {{completedRoutes.length}} 条完攀线路，翻开下方收集册查看战绩或新增目标</view>
+    </view>
+  </view>
+
+  <!-- 底部操作区：+ 新增 + 贴纸板（右上红圈未贴数） + 精装书「线路收集册」 -->
+  <view wx:if="{{!loading}}" class="bottom-dock">
+    <view class="add-route-dock-btn" hover-class="dock-btn-hover" bindtap="openAddModal">
+      <text class="add-dock-plus">+</text>
+      <text class="add-dock-txt">新增</text>
+    </view>
+
+    <view class="sticker-dock-btn" hover-class="dock-btn-hover" bindtap="openStickerBoard">
+      <image class="sticker-dock-icon" src="/images/stickers/01_hold.png" mode="aspectFit" />
+      <view class="sticker-dock-col">
+        <text class="sticker-dock-title">贴纸板</text>
+        <text class="sticker-dock-sub">已贴 {{totalPlacedStickers}}</text>
+      </view>
+      <view wx:if="{{unplacedStickerCount > 0}}" class="sticker-red-badge">
+        {{unplacedStickerCount > 99 ? '99+' : unplacedStickerCount}}
+      </view>
+    </view>
+
+    <view class="book-dock-btn book-rank-{{rankInfo.themeIndex}}" hover-class="dock-btn-hover" bindtap="openCollectionModal">
+      <view class="dock-book-spine book-spine-rank-{{rankInfo.themeIndex}}">
+        <view class="dock-spine-dot"></view>
+        <view class="dock-spine-dot"></view>
+      </view>
+      <view class="book-dock-content">
+        <view class="book-dock-row1">
+          <text class="book-title">收集册</text>
+          <text class="dock-rank-tag book-rank-pill-{{rankInfo.themeIndex}}">{{rankInfo.label}}</text>
+        </view>
+        <view class="book-dock-row2">
+          <text class="book-sub">积分 {{minorPoints}} · 总 {{totalPoints}}</text>
+        </view>
+      </view>
+      <view class="book-count-badge book-badge-rank-{{rankInfo.themeIndex}}">{{completedRoutes.length}}</view>
+    </view>
+  </view>
+
+  <!-- ================= 悬浮详情卡片（点击球体未完成线路弹出，背景球体继续转动） ================= -->
+  <view wx:if="{{selectedRoute}}" class="detail-float-layer">
+    <view class="detail-float-card" catchtap="noop">
+      <view class="detail-head">
+        <view class="detail-head-left">
+          <view class="detail-title-row">
+            <text class="type-pill {{selectedRoute.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{selectedRoute.routeTypeLabel}}</text>
+            <text class="detail-gym">{{selectedRoute.gym}}</text>
+          </view>
+          <text wx:if="{{selectedRoute.completed && selectedRoute.completedTimeText}}" class="detail-date">完攀时间：{{selectedRoute.completedTimeText}}</text>
+          <text wx:elif="{{selectedRoute.date}}" class="detail-date">创建日期：{{selectedRoute.date}}</text>
+        </view>
+        <view class="modal-close-btn" bindtap="closeDetail">× 关闭</view>
+      </view>
+
+      <view class="detail-route-bar">
+        <view class="detail-color-orb" style="background-color: {{selectedRoute.colorHex}}; border-color: {{selectedRoute.colorBorder}};"></view>
+        <text class="detail-color-name">{{selectedRoute.colorName || '线路'}}</text>
+        <text wx:if="{{selectedRoute.grade}}" class="detail-grade">{{selectedRoute.grade}}</text>
+        <text wx:if="{{selectedRoute.routePoints > 0}}" class="detail-pts-tag">+{{selectedRoute.routePoints}}分</text>
+        <text wx:if="{{selectedRoute.completed}}" class="done-pill">已完攀</text>
+        <text wx:else class="pending-pill">待攀</text>
+      </view>
+
+      <view class="detail-creator-row">
+        <image class="creator-avatar" src="{{selectedRoute.creatorAvatar}}" mode="aspectFill" />
+        <text class="creator-text">创建人：{{selectedRoute.creatorNickname}}</text>
+      </view>
+
+      <scroll-view scroll-y="true" class="detail-scroll-body">
+        <view wx:if="{{selectedRoute.images && selectedRoute.images.length > 0}}" class="detail-section">
+          <view class="detail-section-label">线路照片</view>
+          <view class="detail-img-grid">
+            <image
+              wx:for="{{selectedRoute.images}}"
+              wx:key="*this"
+              class="detail-img"
+              src="{{item}}"
+              mode="aspectFill"
+              data-url="{{item}}"
+              bindtap="previewRouteImage"
+            />
+          </view>
+        </view>
+
+        <view class="detail-section">
+          <view class="detail-section-label">攀爬笔记</view>
+          <view class="detail-note-box">
+            {{selectedRoute.notes || '暂无攀爬笔记'}}
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="detail-actions">
+        <view
+          wx:if="{{!selectedRoute.completed}}"
+          class="detail-action-complete"
+          bindtap="toggleSelectedCompleted"
+        >✓ 标记完攀</view>
+        <view
+          wx:else
+          class="detail-action-restore"
+          bindtap="toggleSelectedCompleted"
+        >移回星球</view>
+
+        <button
+          class="detail-action-share"
+          open-type="share"
+          data-route="{{selectedRoute}}"
+        >分享线路</button>
+      </view>
+
+      <view class="detail-sub-foot">
+        <text class="detail-del-link" bindtap="deleteSelectedRoute">删除此线路</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 新增线路弹窗 ================= -->
+  <view wx:if="{{showAddModal}}" class="modal-mask" bindtap="closeAddModal" catchtouchmove="noop">
+    <view class="sheet-card" catchtap="noop">
+      <view class="sheet-head">
+        <view class="sheet-title">新增线路</view>
+        <view class="modal-close-btn" bindtap="closeAddModal">× 关闭</view>
+      </view>
+
+      <scroll-view scroll-y="true" class="sheet-scroll">
+        <view class="form-group">
+          <text class="form-lbl">线路类型</text>
+          <view class="type-segment">
+            <view
+              class="type-seg-item {{addForm.routeType === 'boulder' ? 'type-seg-active-boulder' : ''}}"
+              data-type="boulder"
+              bindtap="selectRouteType"
+            >抱石</view>
+            <view
+              class="type-seg-item {{addForm.routeType === 'lead' ? 'type-seg-active-lead' : ''}}"
+              data-type="lead"
+              bindtap="selectRouteType"
+            >难度</view>
+          </view>
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">岩馆</text>
+          <view class="gym-chip-row">
+            <view
+              wx:for="{{gymOptions}}"
+              wx:key="*this"
+              class="gym-chip {{addForm.gym === item ? 'gym-chip-active' : ''}}"
+              data-gym="{{item}}"
+              bindtap="pickAddGym"
+            >{{item}}</view>
+          </view>
+          <input
+            class="form-input"
+            value="{{addForm.gym}}"
+            bindinput="onAddGymInput"
+            placeholder="选择上方岩馆或手动输入"
+            maxlength="24"
+          />
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">{{addForm.routeType === 'lead' ? '难度等级（5.x）' : '抱石等级（V 级）'}}</text>
+          <picker
+            mode="selector"
+            range="{{currentGradeOptions}}"
+            value="{{addGradeIndex}}"
+            bindchange="onAddGradeChange"
+          >
+            <view class="form-picker">
+              <text class="form-picker-val">{{addForm.grade}}</text>
+              <text class="form-picker-arrow">▾</text>
+            </view>
+          </picker>
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">线路颜色（{{addForm.colorName}}）</text>
+          <view class="color-row">
+            <view
+              wx:for="{{holdColors}}"
+              wx:key="name"
+              class="color-dot-btn {{addForm.colorName === item.name ? 'color-dot-selected' : ''}}"
+              style="background-color: {{item.hex}}; border-color: {{item.border}};"
+              data-idx="{{index}}"
+              bindtap="selectAddColor"
+            ></view>
+          </view>
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">线路照片（选填，最多 3 张）</text>
+          <view class="add-img-grid">
+            <view wx:for="{{addForm.images}}" wx:key="*this" class="add-img-wrap">
+              <image class="add-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
+              <view class="add-img-del" data-idx="{{index}}" bindtap="removeAddImage">×</view>
+            </view>
+            <view wx:if="{{addForm.images.length < 3}}" class="add-img-btn" bindtap="chooseAddImages">
+              <text class="add-img-plus">+</text>
+              <text class="add-img-txt">上传图片</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="form-group form-group-last">
+          <text class="form-lbl">线路备注 / Beta（选填）</text>
+          <textarea
+            class="form-textarea"
+            value="{{addForm.notes}}"
+            bindinput="onAddNotesInput"
+            placeholder="记录起步位置、难点动作或线路特点..."
+            maxlength="240"
+          />
+        </view>
+      </scroll-view>
+
+      <view class="sheet-footer">
+        <button class="btn-secondary sheet-btn-sm" bindtap="closeAddModal">取消</button>
+        <button class="btn-primary sheet-btn-lg" bindtap="submitAddRoute" disabled="{{submittingAdd}}">
+          {{submittingAdd ? '保存中...' : '加入线路星球'}}
+        </button>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 精装书造型「线路收集册」（含线路图鉴 + 战绩统计双页，最高层级，打开时暂停星球） ================= -->
+  <view wx:if="{{showCollectionModal}}" class="modal-mask book-modal-mask" bindtap="closeCollectionModal" catchtouchmove="noop">
+    <view class="book-stage" catchtap="noop">
+      <!-- 顶部探出的书页索引标签 -->
+      <view class="book-index-tabs">
+        <view
+          class="book-index-tab {{bookTab === 'routes' ? 'book-index-tab-active book-tab-rank-' + rankInfo.themeIndex : ''}}"
+          data-tab="routes"
+          bindtap="switchBookTab"
+        >
+          <text>线路图鉴</text>
+          <text class="book-tab-num">{{completedRoutes.length}}</text>
+        </view>
+        <view
+          class="book-index-tab {{bookTab === 'stats' ? 'book-index-tab-active book-tab-rank-' + rankInfo.themeIndex : ''}}"
+          data-tab="stats"
+          bindtap="switchBookTab"
+        >
+          <text>战绩统计</text>
+        </view>
+        <view class="book-top-close-wrap">
+          <view class="modal-close-btn book-close-btn" bindtap="closeCollectionModal">× 关闭</view>
+        </view>
+      </view>
+
+      <!-- 书本本体（左侧装订书脊 + 堆叠书页立体边 + 段位动态背景色） -->
+      <view class="book-shell book-sheet-rank-{{rankInfo.themeIndex}}">
+        <!-- 左侧精装书脊 -->
+        <view class="book-left-spine book-spine-rank-{{rankInfo.themeIndex}}">
+          <view class="spine-ring"></view>
+          <view class="spine-ring"></view>
+          <view class="spine-ring"></view>
+          <view class="spine-ring"></view>
+        </view>
+
+        <!-- 书页内容区 -->
+        <view class="book-inner-page">
+          <!-- 顶部丝带书签装饰 -->
+          <view class="book-ribbon book-spine-rank-{{rankInfo.themeIndex}}"></view>
+
+          <!-- 书封顶部醒目段位 + 积分铭牌 -->
+          <view class="book-crest-banner">
+            <view class="crest-emblem book-rank-pill-{{rankInfo.themeIndex}}">
+              <text class="crest-rank-num">{{rankInfo.rank}}</text>
+              <text class="crest-rank-unit">段</text>
+            </view>
+
+            <view class="crest-info-col">
+              <view class="crest-title-line">
+                <text class="crest-book-name">攀岩线路收集册</text>
+                <text class="crest-color-label">{{rankInfo.colorName}}版</text>
+              </view>
+              <view class="crest-score-strip">
+                <view class="crest-metric">
+                  <text class="crest-metric-val">{{minorPoints}}</text>
+                  <text class="crest-metric-lbl">当前积分</text>
+                </view>
+                <view class="crest-sep"></view>
+                <view class="crest-metric">
+                  <text class="crest-metric-val">{{totalPoints}}</text>
+                  <text class="crest-metric-lbl">累计总分</text>
+                </view>
+                <view class="crest-sep"></view>
+                <view class="crest-metric">
+                  <text class="crest-metric-val">{{completedRoutes.length}}</text>
+                  <text class="crest-metric-lbl">已完攀</text>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <!-- ========= 书页 1：线路图鉴 ========= -->
+          <view wx:if="{{bookTab === 'routes'}}" class="book-page-panel">
+            <!-- 分类筛选（左：全部/抱石/难度） + 难度等级筛选（右：选抱石或难度后出现） -->
+            <view class="book-filter-bar">
+              <view class="filter-pills-left">
+                <view
+                  class="filter-pill {{collectionFilter === 'all' ? 'filter-pill-active' : ''}}"
+                  data-filter="all"
+                  bindtap="setCollectionFilter"
+                >全部</view>
+                <view
+                  class="filter-pill {{collectionFilter === 'boulder' ? 'filter-pill-active' : ''}}"
+                  data-filter="boulder"
+                  bindtap="setCollectionFilter"
+                >抱石</view>
+                <view
+                  class="filter-pill {{collectionFilter === 'lead' ? 'filter-pill-active' : ''}}"
+                  data-filter="lead"
+                  bindtap="setCollectionFilter"
+                >难度</view>
+              </view>
+
+              <picker
+                wx:if="{{collectionFilter === 'boulder' || collectionFilter === 'lead'}}"
+                mode="selector"
+                range="{{collectionGradePickerLabels}}"
+                value="{{collectionGradeIndex}}"
+                bindchange="onCollectionGradeChange"
+              >
+                <view class="grade-filter-picker {{collectionGrade ? 'grade-filter-active' : ''}}">
+                  <text class="grade-filter-txt">{{collectionGrade || '全部等级'}}</text>
+                  <text class="grade-filter-arrow">▾</text>
+                </view>
+              </picker>
+            </view>
+
+            <scroll-view scroll-y="true" class="book-scroll">
+              <view wx:if="{{filteredCompletedRoutes.length === 0}}" class="book-empty">
+                <view class="book-empty-title">暂无符合条件的完攀线路</view>
+                <view class="book-empty-sub">在球体中点击线路并「标记完攀」，就会自动收入这本收集册</view>
+              </view>
+
+              <view
+                wx:for="{{filteredCompletedRoutes}}"
+                wx:key="id"
+                class="book-item-card"
+                data-id="{{item.id}}"
+                bindtap="openCompletedDetail"
+              >
+                <view class="book-item-top">
+                  <image
+                    wx:if="{{item.images && item.images.length > 0}}"
+                    class="book-thumb"
+                    src="{{item.images[0]}}"
+                    mode="aspectFill"
+                  />
+                  <view wx:else class="book-thumb-placeholder">
+                    <view class="book-thumb-dot" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
+                  </view>
+
+                  <view class="book-item-body">
+                    <view class="book-item-head">
+                      <text class="type-pill {{item.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{item.routeTypeLabel}}</text>
+                      <text class="book-item-gym">{{item.gym}}</text>
+                      <text wx:if="{{item.routePoints > 0}}" class="book-item-pts">+{{item.routePoints}}分</text>
+                    </view>
+                    <view class="book-item-meta">
+                      <view class="book-dot-sm" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
+                      <text class="book-item-grade">{{item.colorName}} {{item.grade}}</text>
+                      <text class="book-item-creator">· {{item.creatorNickname}}</text>
+                    </view>
+                    <view wx:if="{{item.completedTimeText}}" class="book-item-time">
+                      完攀于 {{item.completedTimeText}}
+                    </view>
+                    <view wx:if="{{item.notes}}" class="book-item-notes">{{item.notes}}</view>
+                  </view>
+                </view>
+
+                <view class="book-item-foot" catchtap="noop">
+                  <button class="book-mini-share" open-type="share" data-route="{{item}}">分享</button>
+                  <view class="book-foot-right">
+                    <text class="book-restore-link" data-id="{{item.id}}" bindtap="restoreToSphere">移回星球</text>
+                    <text class="book-del-link" data-id="{{item.id}}" bindtap="deleteCollectionItem">删除</text>
+                  </view>
+                </view>
+              </view>
+            </scroll-view>
+          </view>
+
+          <!-- ========= 书页 2：战绩统计 ========= -->
+          <scroll-view wx:else scroll-y="true" class="book-scroll book-stats-scroll">
+            <!-- 晋升下一段位条件进度 -->
+            <view class="book-stat-box">
+              <view class="stat-box-head">
+                <text class="stat-box-title">晋升 {{stats.nextRankLabel}} 进度</text>
+                <text class="stat-box-sub">晋升后当前积分清零</text>
+              </view>
+              <view wx:for="{{stats.nextRequirements}}" wx:key="grade" class="promo-req-row">
+                <view class="promo-req-top">
+                  <text class="promo-req-desc">{{item.desc}}</text>
+                  <text class="promo-req-state {{item.done ? 'promo-req-done' : ''}}">{{item.done ? '已达成 ✓' : '进行中'}}</text>
+                </view>
+                <view class="promo-bar-bg">
+                  <view class="promo-bar-fill {{item.done ? 'promo-bar-done' : ''}}" style="width: {{item.pct}}%;"></view>
+                </view>
+              </view>
+            </view>
+
+            <!-- 抱石 / 难度分项概览 -->
+            <view class="book-stat-box">
+              <view class="stat-dual-grid">
+                <view class="stat-dual-item">
+                  <view class="stat-dual-val stat-val-boulder">{{stats.boulderPoints}}<text class="stat-dual-unit">分</text></view>
+                  <view class="stat-dual-lbl">抱石 · {{stats.boulderCount}} 条</view>
+                  <view class="stat-dual-best">最高 {{stats.highestBoulder}}</view>
+                </view>
+                <view class="stat-dual-divider"></view>
+                <view class="stat-dual-item">
+                  <view class="stat-dual-val stat-val-lead">{{stats.leadPoints}}<text class="stat-dual-unit">分</text></view>
+                  <view class="stat-dual-lbl">难度 · {{stats.leadCount}} 条</view>
+                  <view class="stat-dual-best">最高 {{stats.highestLead}}</view>
+                </view>
+              </view>
+            </view>
+
+            <!-- 等级分布 -->
+            <view class="book-stat-box">
+              <view class="stat-box-head">
+                <text class="stat-box-title">等级分布</text>
+                <view class="stat-mini-tabs">
+                  <view
+                    class="stat-mini-tab {{statsGradeTab === 'boulder' ? 'stat-mini-tab-boulder' : ''}}"
+                    data-tab="boulder"
+                    bindtap="switchStatsGradeTab"
+                  >抱石</view>
+                  <view
+                    class="stat-mini-tab {{statsGradeTab === 'lead' ? 'stat-mini-tab-lead' : ''}}"
+                    data-tab="lead"
+                    bindtap="switchStatsGradeTab"
+                  >难度</view>
+                </view>
+              </view>
+
+              <view wx:if="{{activeStatsBreakdown.length === 0}}" class="stat-empty-inline">
+                暂无已完攀的{{statsGradeTab === 'lead' ? '难度' : '抱石'}}线路
+              </view>
+              <view wx:else class="grade-stat-list">
+                <view wx:for="{{activeStatsBreakdown}}" wx:key="grade" class="grade-stat-row">
+                  <view class="grade-stat-badge {{statsGradeTab === 'lead' ? 'grade-badge-lead' : 'grade-badge-boulder'}}">{{item.grade}}</view>
+                  <view class="grade-stat-bar-bg">
+                    <view class="grade-stat-bar-fill {{statsGradeTab === 'lead' ? 'grade-bar-lead' : 'grade-bar-boulder'}}" style="width: {{item.barPct}}%;"></view>
+                  </view>
+                  <text class="grade-stat-right">{{item.count}}条 · +{{item.points}}分</text>
+                </view>
+              </view>
+            </view>
+
+            <!-- 岩馆战绩 -->
+            <view wx:if="{{stats.gymStats.length > 0}}" class="book-stat-box">
+              <view class="stat-box-head">
+                <text class="stat-box-title">岩馆战绩</text>
+                <text class="stat-box-sub">{{stats.gymStats.length}} 家</text>
+              </view>
+              <view wx:for="{{stats.gymStats}}" wx:key="gym" class="gym-stat-row">
+                <view class="gym-stat-left">
+                  <text class="gym-stat-name">{{item.gym}}</text>
+                  <view class="gym-stat-tags">
+                    <text wx:if="{{item.boulderCount > 0}}" class="type-pill type-pill-boulder">抱石 {{item.boulderCount}}</text>
+                    <text wx:if="{{item.leadCount > 0}}" class="type-pill type-pill-lead">难度 {{item.leadCount}}</text>
+                  </view>
+                </view>
+                <view class="gym-stat-right">
+                  <view class="gym-stat-pts">+{{item.points}}分</view>
+                  <view class="gym-stat-cnt">{{item.totalCount}} 条</view>
+                </view>
+              </view>
+            </view>
+
+            <!-- 可折叠：段位与积分规则 -->
+            <view class="book-stat-box">
+              <view class="stat-box-head stat-rule-toggle" bindtap="toggleBookRules">
+                <text class="stat-box-title">段位与积分规则</text>
+                <text class="stat-rule-arrow">{{showBookRules ? '收起 ▴' : '展开 ▾'}}</text>
+              </view>
+
+              <view wx:if="{{showBookRules}}" class="book-rules-body">
+                <view class="rule-desc-box">
+                  初始 0 段；累积 &gt; 2 条 V1 晋升 1 段；累积 &gt; 2 条 Vn 且 &gt; 4 条 V(n-1) 晋升 n 段（n≥2）。晋升后当前小积分清零。
+                </view>
+                <view class="rule-sub-title">收集册段位配色</view>
+                <view class="rule-color-grid">
+                  <view wx:for="{{rankThemes}}" wx:key="rank" class="rule-color-item">
+                    <view class="rule-swatch" style="background-color: {{item.swatch}}; border-color: {{item.border}};"></view>
+                    <text class="rule-item-lbl">{{item.rank === 6 ? '6段+' : item.rank + '段'}}</text>
+                    <text class="rule-item-val">{{item.colorName}}</text>
+                  </view>
+                </view>
+                <view class="rule-sub-title">抱石积分（V 级）</view>
+                <view class="rule-score-grid">
+                  <view wx:for="{{boulderRules}}" wx:key="label" class="rule-score-chip">
+                    <text class="rule-item-lbl">{{item.label}}</text>
+                    <text class="rule-item-pts">{{item.points}}分</text>
+                  </view>
+                </view>
+                <view class="rule-sub-title">难度积分（5.x 级）</view>
+                <view class="rule-score-grid">
+                  <view wx:for="{{leadRules}}" wx:key="label" class="rule-score-chip">
+                    <text class="rule-item-lbl">{{item.label}}</text>
+                    <text class="rule-item-pts rule-item-pts-lead">{{item.points}}分</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 段位晋升炫酷变色动画弹窗（低段位颜色平滑蜕变为高段位颜色） ================= -->
+  <view wx:if="{{showRankUpModal && rankUpData}}" class="rankup-mask" catchtouchmove="noop">
+    <view
+      class="rankup-card {{rankUpData.phase !== 'from' ? 'rankup-morphed' : ''}} {{rankUpData.phase !== 'from' && rankUpData.toTheme.isDark ? 'rankup-card-dark' : ''}}"
+      style="background: linear-gradient(155deg, {{rankUpData.fromTheme.bgStart}} 0%, {{rankUpData.fromTheme.bgEnd}} 100%); border-color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.border : rankUpData.toTheme.border}};"
+    >
+      <!-- 从中心扩散覆盖整张卡片的新段位颜色蜕变波 -->
+      <view
+        class="rankup-color-wave {{rankUpData.phase !== 'from' ? 'rankup-color-wave-expand' : ''}}"
+        style="background: linear-gradient(155deg, {{rankUpData.toTheme.bgStart}} 0%, {{rankUpData.toTheme.bgEnd}} 100%);"
+      ></view>
+
+      <!-- 扩散光环 + 放射星光粒子 -->
+      <view
+        wx:if="{{rankUpData.phase !== 'from'}}"
+        class="rankup-burst-ring rankup-burst-ring-1"
+        style="border-color: {{rankUpData.toTheme.accent}};"
+      ></view>
+      <view
+        wx:if="{{rankUpData.phase !== 'from'}}"
+        class="rankup-burst-ring rankup-burst-ring-2"
+        style="border-color: {{rankUpData.toTheme.border}};"
+      ></view>
+      <view wx:if="{{rankUpData.phase !== 'from'}}" class="rankup-sparkles">
+        <view class="sparkle sp-1" style="background-color: {{rankUpData.toTheme.accent}};"></view>
+        <view class="sparkle sp-2" style="background-color: {{rankUpData.toTheme.border}};"></view>
+        <view class="sparkle sp-3" style="background-color: {{rankUpData.toTheme.accent}};"></view>
+        <view class="sparkle sp-4" style="background-color: {{rankUpData.toTheme.border}};"></view>
+        <view class="sparkle sp-5" style="background-color: {{rankUpData.toTheme.accent}};"></view>
+        <view class="sparkle sp-6" style="background-color: {{rankUpData.toTheme.border}};"></view>
+        <view class="sparkle sp-7" style="background-color: {{rankUpData.toTheme.accent}};"></view>
+        <view class="sparkle sp-8" style="background-color: {{rankUpData.toTheme.border}};"></view>
+      </view>
+
+      <!-- 前景内容 -->
+      <view class="rankup-body">
+        <view
+          class="rankup-kicker"
+          style="color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.subText : rankUpData.toTheme.subText}};"
+        >RANK UP · 段位晋升</view>
+
+        <!-- 中心段位勋章（翻转 + 颜色蜕变） -->
+        <view class="rankup-emblem-stage">
+          <view
+            class="rankup-emblem {{rankUpData.phase !== 'from' ? 'rankup-emblem-flip' : ''}}"
+            style="background: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.badgeBg : rankUpData.toTheme.badgeBg}}; border-color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.border : rankUpData.toTheme.border}}; color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.badgeText : rankUpData.toTheme.badgeText}};"
+          >
+            <text class="rankup-emblem-num">{{rankUpData.phase === 'from' ? rankUpData.fromTheme.rank : rankUpData.toTheme.rank}}</text>
+            <text class="rankup-emblem-unit">段</text>
+          </view>
+        </view>
+
+        <!-- 旧段位色 → 新段位色 对比条 -->
+        <view class="rankup-transition-strip">
+          <view class="trans-chip" style="background-color: {{rankUpData.fromTheme.swatch}}; border-color: {{rankUpData.fromTheme.border}}; color: {{rankUpData.fromTheme.text}};">
+            {{rankUpData.fromTheme.label}} · {{rankUpData.fromTheme.colorName}}
+          </view>
+          <text
+            class="trans-arrow"
+            style="color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.accent : rankUpData.toTheme.accent}};"
+          >→</text>
+          <view class="trans-chip trans-chip-new" style="background-color: {{rankUpData.toTheme.swatch}}; border-color: {{rankUpData.toTheme.border}}; color: {{rankUpData.toTheme.text}};">
+            {{rankUpData.toTheme.label}} · {{rankUpData.toTheme.colorName}}
+          </view>
+        </view>
+
+        <view
+          class="rankup-title"
+          style="color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.text : rankUpData.toTheme.text}};"
+        >
+          {{rankUpData.phase === 'from' ? '突破段位壁垒...' : '恭喜晋升 ' + rankUpData.toTheme.label + '！'}}
+        </view>
+        <view
+          class="rankup-sub"
+          style="color: {{rankUpData.phase === 'from' ? rankUpData.fromTheme.subText : rankUpData.toTheme.subText}};"
+        >
+          收集册已解锁「{{rankUpData.toTheme.colorName}}」封面 · 小积分已清零重新出发
+        </view>
+
+        <view class="rankup-actions {{rankUpData.phase === 'done' ? 'rankup-actions-show' : ''}}">
+          <view
+            class="rankup-btn-secondary"
+            bindtap="closeRankUpModal"
+          >继续攀爬</view>
+          <view
+            class="rankup-btn-primary"
+            style="background: {{rankUpData.toTheme.spine}}; color: {{rankUpData.toTheme.isDark ? '#18181B' : '#FFFFFF'}};"
+            bindtap="openBookFromRankUp"
+          >翻开新收集册</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 贴纸掉落惊喜动画弹窗 ================= -->
+  <view wx:if="{{showStickerDropModal && droppedStickerInfo}}" class="sticker-drop-mask" catchtouchmove="noop">
+    <view class="sticker-drop-card">
+      <view class="drop-halo-ring drop-halo-1"></view>
+      <view class="drop-halo-ring drop-halo-2"></view>
+      <view class="drop-sparkles">
+        <view class="drop-sp dsp-1"></view>
+        <view class="drop-sp dsp-2"></view>
+        <view class="drop-sp dsp-3"></view>
+        <view class="drop-sp dsp-4"></view>
+        <view class="drop-sp dsp-5"></view>
+        <view class="drop-sp dsp-6"></view>
+      </view>
+
+      <view class="drop-body">
+        <view class="drop-badge">✦ 完攀惊喜掉落 ✦</view>
+        <view class="drop-sticker-stage">
+          <image class="drop-sticker-img" src="{{droppedStickerInfo.path}}" mode="aspectFit" />
+        </view>
+        <view class="drop-sticker-name">获得「{{droppedStickerInfo.name}}」贴纸</view>
+        <view class="drop-sticker-sub">已存入待贴区 · 当前共 {{unplacedStickerCount}} 张待贴</view>
+
+        <view class="drop-actions">
+          <view class="drop-btn-secondary" bindtap="closeStickerDropModal">先收下</view>
+          <view class="drop-btn-primary" bindtap="openStickerBoardFromDrop">去贴纸板贴上</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 多页「我的贴纸板」弹窗（每页 20 张，随机空白位置贴上，贴满需翻页） ================= -->
+  <view wx:if="{{showStickerBoardModal}}" class="modal-mask sticker-board-mask" bindtap="closeStickerBoard" catchtouchmove="noop">
+    <view class="sticker-board-card" catchtap="noop">
+      <!-- 顶部栏 -->
+      <view class="sb-head">
+        <view class="sb-head-left">
+          <text class="sb-title">我的贴纸板</text>
+          <text class="sb-quota-pill {{stickerPageFull ? 'sb-quota-full' : ''}}">
+            {{stickerPageCount}}/{{stickerPageCapacity}}{{stickerPageFull ? ' 已满' : ''}}
+          </text>
+        </view>
+        <view class="modal-close-btn" bindtap="closeStickerBoard">× 关闭</view>
+      </view>
+
+      <!-- 贴纸板画布区（5 列 × 4 行有机随机防重叠槽位） -->
+      <view class="sb-canvas-frame">
+        <view class="sb-pin sb-pin-tl"></view>
+        <view class="sb-pin sb-pin-tr"></view>
+        <view class="sb-pin sb-pin-bl"></view>
+        <view class="sb-pin sb-pin-br"></view>
+
+        <view wx:if="{{currentPagePlacedStickers.length === 0}}" class="sb-empty-watermark">
+          <text class="sb-watermark-title">第 {{stickerPage + 1}} 页空白贴纸板</text>
+          <text class="sb-watermark-sub">选择下方待贴贴纸，点击「贴上去」随机贴满它</text>
+        </view>
+
+        <view
+          wx:for="{{currentPagePlacedStickers}}"
+          wx:key="id"
+          class="sb-placed-item {{item.isNew ? 'sb-placed-item-new' : ''}}"
+          style="{{item.posStyle}}"
+          data-name="{{item.name}}"
+          bindtap="tapPlacedSticker"
+        >
+          <view wx:if="{{item.isNew}}" class="sb-stick-ripple"></view>
+          <view class="sb-placed-rot {{item.isNew ? 'sb-placed-slap' : ''}}">
+            <image class="sb-placed-img" style="{{item.rotStyle}}" src="{{item.path}}" mode="aspectFit" />
+          </view>
+        </view>
+      </view>
+
+      <!-- 翻页控制栏 -->
+      <view class="sb-pager-bar">
+        <view
+          class="sb-pager-btn {{stickerPage <= 0 ? 'sb-pager-disabled' : ''}}"
+          bindtap="prevStickerPage"
+        >‹ 上一页</view>
+        <view class="sb-pager-info">
+          <text class="sb-pager-cur">第 {{stickerPage + 1}} 页</text>
+          <text class="sb-pager-total">/ 共 {{stickerTotalPages}} 页</text>
+        </view>
+        <view
+          class="sb-pager-btn {{!canGoNextStickerPage ? 'sb-pager-disabled' : ''}} {{stickerPageFull && guideFlipNext ? 'sb-pager-guide' : ''}}"
+          bindtap="nextStickerPage"
+        >下一页 ›</view>
+      </view>
+
+      <!-- 选中待贴贴纸的放大预览 + 「贴上去」操作卡 -->
+      <view wx:if="{{selectedSticker}}" class="sb-zoom-bar">
+        <view class="sb-zoom-img-box">
+          <image class="sb-zoom-img" src="{{selectedSticker.path}}" mode="aspectFit" />
+        </view>
+        <view class="sb-zoom-info">
+          <view class="sb-zoom-top">
+            <text class="sb-zoom-name">{{selectedSticker.name}}</text>
+            <text class="sb-zoom-count">剩余 ×{{selectedSticker.count}}</text>
+            <text class="sb-zoom-cancel" bindtap="clearSelectedSticker">×</text>
+          </view>
+          <view wx:if="{{stickerPageFull}}" class="sb-place-btn sb-place-btn-full" bindtap="placeSelectedSticker">
+            本页已满 ({{stickerPageCount}}/{{stickerPageCapacity}})，请先翻页
+          </view>
+          <view wx:else class="sb-place-btn" bindtap="placeSelectedSticker">
+            {{placingSticker ? '贴上中...' : '贴上去'}}
+          </view>
+        </view>
+      </view>
+
+      <!-- 底部待贴贴纸托盘 -->
+      <view class="sb-tray-section">
+        <view class="sb-tray-head">
+          <text class="sb-tray-title">待贴贴纸（{{unplacedStickerCount}}）</text>
+          <text class="sb-tray-tip">{{stickerPageFull ? '本页已满，翻到下一页继续贴' : '点击贴纸放大并贴上'}}</text>
+        </view>
+
+        <view wx:if="{{unplacedStickers.length === 0}}" class="sb-tray-empty">
+          暂无待贴贴纸，完攀线路有 50% 概率掉落新贴纸
+        </view>
+
+        <scroll-view wx:else scroll-x="true" class="sb-tray-scroll">
+          <view class="sb-tray-list">
+            <view
+              wx:for="{{unplacedStickers}}"
+              wx:key="key"
+              class="sb-tray-item {{selectedSticker && selectedSticker.key === item.key ? 'sb-tray-item-active' : ''}}"
+              data-key="{{item.key}}"
+              bindtap="selectUnplacedSticker"
+            >
+              <image class="sb-tray-img" src="{{item.path}}" mode="aspectFit" />
+              <text class="sb-tray-name">{{item.name}}</text>
+              <view class="sb-tray-badge">×{{item.count}}</view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+  </view>
+</view>

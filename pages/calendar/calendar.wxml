@@ -146,7 +146,7 @@
 
         <view class="field-group field-group-last">
           <text class="field-lbl">训练目标 / 约攀备注</text>
-          <input class="text-input" value="{{planForm.goal}}" bindinput="onPlanGoalInput" placeholder="例如：主攻蓝线 V4，找搭子拍视频" />
+          <textarea class="textarea-input plan-goal-textarea" value="{{planForm.goal}}" bindinput="onPlanGoalInput" placeholder="例如：主攻蓝线 V4" maxlength="120" />
         </view>
       </scroll-view>
 

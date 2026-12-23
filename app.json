@@ -5,7 +5,11 @@
     "pages/friends/friends",
     "pages/profile/profile",
     "pages/profile-edit/profile-edit",
-    "pages/friend-detail/friend-detail"
+    "pages/friend-detail/friend-detail",
+    "pages/yanquan-more/yanquan-more",
+    "pages/route-share/route-share",
+    "pages/route-sphere/route-sphere",
+    "pages/route-stats/route-stats"
   ],
 
   "window": {

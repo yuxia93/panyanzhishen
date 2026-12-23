@@ -9,6 +9,7 @@
  * 5. 完整麦克风权限检查与 wx.openSetting 引导，并避免权限弹窗触发页面 onHide 误取消
  */
 const cloud = require('./cloud');
+const audio = require('./audio');
 
 const START_KEYWORDS = ['开始', '计时', '预备开始', 'start', 'go'];
 const STOP_KEYWORDS = ['结束', '停止', '停下', '停', '啊', '好', '好了', '放手', '下来', '到了', 'stop', 'over'];
@@ -25,6 +26,7 @@ let isListening = false;
 let authorizingRecord = false;
 let activeSessionId = 0;
 let reconnectTimer = null;
+let connectTimeoutTimer = null;
 let retryCount = 0;
 let fatalErrorOccurred = false;
 
@@ -42,6 +44,13 @@ function clearReconnectTimer() {
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
+  }
+}
+
+function clearConnectTimeoutTimer() {
+  if (connectTimeoutTimer) {
+    clearTimeout(connectTimeoutTimer);
+    connectTimeoutTimer = null;
   }
 }
 
@@ -162,12 +171,19 @@ function ensureRecorder() {
 
   recorderManager.onError((err) => {
     if (!isListening || fatalErrorOccurred) return;
-    const msg = (err && err.errMsg) || '';
+    const msg = String((err && err.errMsg) || '');
     // 忽略停止录音时的无害提示
     if (msg.includes('not start') || msg.includes('already stop')) return;
+    console.warn('[voice] recorderManager.onError:', msg);
     const sid = activeSessionId;
     closeSocketQuietly(false);
-    scheduleReconnect(sid, '录音中断，正在重连...', false);
+    if (msg.includes('auth') || msg.includes('deny') || msg.includes('permission') || msg.includes('privacy')) {
+      fatalErrorOccurred = true;
+      isListening = false;
+      emitStatus('denied', '麦克风未授权或隐私指引未生效，请检查系统设置→微信→麦克风');
+      return;
+    }
+    scheduleReconnect(sid, `录音中断(${msg.slice(0, 24)})，正在重连...`, false);
   });
 }
 
@@ -326,18 +342,43 @@ async function connectAndStream(sid) {
 
   if (!isListening || sid !== activeSessionId) return;
 
+  // 先释放可能占用 iOS AVAudioSession 的音效播放实例，避免与录音冲突
+  audio.destroyAll();
   ensureRecorder();
   closeSocketQuietly(false);
+  clearConnectTimeoutTimer();
 
   // 新 WebSocket 连接从句序号 0 重新开始计数
   lastSentence = { index: -1, text: '' };
   cursor = { index: -1, len: 0 };
 
+  const handleSocketError = (err) => {
+    if (!isListening || sid !== activeSessionId || socketTask !== task) return;
+    clearConnectTimeoutTimer();
+    socketReady = false;
+    stopRecorderQuietly();
+    const errMsg = String((err && err.errMsg) || (err && err.message) || '');
+    console.warn('[voice] socket error:', errMsg);
+    if (errMsg.includes('domain') || errMsg.includes('url not in domain list')) {
+      fatalErrorOccurred = true;
+      isListening = false;
+      closeSocketQuietly(false);
+      emitStatus('config_missing', '请在小程序后台配置 socket 合法域名 wss://asr.cloud.tencent.com');
+      return;
+    }
+    closeSocketQuietly(false);
+    scheduleReconnect(sid, errMsg ? `语音连接异常(${errMsg.slice(0, 24)})，重连中...` : '语音连接波动，正在重连...', false);
+  };
+
   let task;
   try {
     task = wx.connectSocket({
       url: wssUrl,
-      fail: () => {}
+      timeout: 8000,
+      fail: (err) => {
+        // iOS 上部分域名/握手失败只走 fail 而不触发 onError，必须在此接管
+        setTimeout(() => handleSocketError(err), 0);
+      }
     });
   } catch (e) {
     scheduleReconnect(sid, '语音通道建立失败，重试中...', false);
@@ -346,7 +387,16 @@ async function connectAndStream(sid) {
 
   socketTask = task;
 
+  // 防止 iOS 弱网下握手挂起导致永久停在「连接中...」
+  connectTimeoutTimer = setTimeout(() => {
+    connectTimeoutTimer = null;
+    if (!isListening || sid !== activeSessionId || socketTask !== task || socketReady) return;
+    closeSocketQuietly(false);
+    scheduleReconnect(sid, '语音连接超时，正在重连...', false);
+  }, 8500);
+
   task.onOpen(() => {
+    clearConnectTimeoutTimer();
     if (!isListening || sid !== activeSessionId || socketTask !== task) {
       try {
         task.close({ code: 1000, fail: () => {} });
@@ -358,12 +408,12 @@ async function connectAndStream(sid) {
     retryCount = 0;
 
     try {
+      // iOS 严格要求 format 为小写 'pcm'，且 PCM 无压缩流不传 encodeBitRate 以免部分 iOS 机型参数校验报错
       recorderManager.start({
         duration: RECORDER_DURATION_MS,
         sampleRate: 16000,
         numberOfChannels: 1,
-        encodeBitRate: 48000,
-        format: 'PCM',
+        format: 'pcm',
         frameSize: 2 // 约 64ms/帧，低延迟流式推送
       });
       const prompt = expectedAction === 'stop'
@@ -424,22 +474,11 @@ async function connectAndStream(sid) {
   });
 
   task.onError((err) => {
-    if (!isListening || sid !== activeSessionId || socketTask !== task) return;
-    socketReady = false;
-    stopRecorderQuietly();
-    const errMsg = String((err && err.errMsg) || '');
-    if (errMsg.includes('domain') || errMsg.includes('url not in domain list')) {
-      fatalErrorOccurred = true;
-      isListening = false;
-      closeSocketQuietly(false);
-      emitStatus('config_missing', '请在小程序后台配置 socket 合法域名 wss://asr.cloud.tencent.com');
-      return;
-    }
-    closeSocketQuietly(false);
-    scheduleReconnect(sid, '语音连接波动，正在重连...', false);
+    handleSocketError(err);
   });
 
   task.onClose(() => {
+    clearConnectTimeoutTimer();
     if (!isListening || sid !== activeSessionId || socketTask !== task) return;
     socketReady = false;
     socketTask = null;
@@ -493,6 +532,7 @@ function stopListening() {
   retryCount = 0;
   expectedAction = null;
   clearReconnectTimer();
+  clearConnectTimeoutTimer();
   stopRecorderQuietly();
   closeSocketQuietly(true);
 

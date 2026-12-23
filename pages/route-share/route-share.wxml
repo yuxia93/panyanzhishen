@@ -1,0 +1,70 @@
+<view class="page-wrap">
+  <view wx:if="{{loading}}" class="card empty-box">正在加载线路信息...</view>
+
+  <view wx:elif="{{errorMsg}}" class="card empty-box">
+    <view>{{errorMsg}}</view>
+    <button class="btn-primary back-home-btn" bindtap="goHome">进入攀岩之神</button>
+  </view>
+
+  <block wx:elif="{{route}}">
+    <view class="card route-hero-card">
+      <view class="hero-top">
+        <view class="hero-badge-row">
+          <view class="hero-badge">线路星球</view>
+          <text class="type-pill {{route.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{route.routeTypeLabel}}</text>
+        </view>
+        <text wx:if="{{route.date}}" class="hero-date">{{route.date}}</text>
+      </view>
+
+      <view class="hero-gym">{{route.gym}}</view>
+
+      <view class="hero-meta">
+        <view class="hero-route-pill">
+          <view class="route-dot-lg" style="background-color: {{route.colorHex}}; border-color: {{route.colorBorder}};"></view>
+          <text class="hero-color">{{route.colorName}}</text>
+          <text class="hero-grade">{{route.grade}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{route.images && route.images.length > 0}}" class="hero-img-grid">
+        <image
+          wx:for="{{route.images}}"
+          wx:key="*this"
+          class="hero-img {{route.images.length === 1 ? 'hero-img-single' : ''}}"
+          src="{{item}}"
+          mode="{{route.images.length === 1 ? 'widthFix' : 'aspectFill'}}"
+          data-url="{{item}}"
+          bindtap="previewImage"
+        />
+      </view>
+
+      <view wx:if="{{route.notes}}" class="hero-notes">
+        <view class="hero-notes-lbl">攀爬笔记</view>
+        <view class="hero-notes-txt">{{route.notes}}</view>
+      </view>
+
+      <view class="hero-author">
+        <image class="author-avatar" src="{{route.creatorAvatar}}" mode="aspectFill" />
+        <text class="author-name">创建人：{{route.creatorNickname}}</text>
+      </view>
+    </view>
+
+    <view class="action-bar">
+      <button
+        class="btn-primary action-btn {{saved ? 'btn-saved' : ''}}"
+        bindtap="joinMySphere"
+        disabled="{{saving || saved}}"
+      >
+        {{saved ? '已加入我的线路星球' : '加入我的线路星球'}}
+      </button>
+      <button class="btn-secondary action-btn" open-type="share">
+        分享线路
+      </button>
+    </view>
+
+    <view class="home-link-wrap">
+      <text wx:if="{{saved}}" class="home-link" bindtap="goMySphere">打开我的线路星球查看 ›</text>
+      <text wx:else class="home-link" bindtap="goHome">进入「攀岩之神」›</text>
+    </view>
+  </block>
+</view>

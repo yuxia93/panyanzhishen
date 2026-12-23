@@ -1,0 +1,96 @@
+<view class="page-wrap">
+  <!-- ================= 展开：我的关注 ================= -->
+  <block wx:if="{{type === 'following'}}">
+    <view class="summary-bar">
+      <text class="summary-title">全部关注</text>
+      <text class="summary-quota">{{following.length}} / {{maxFollowing}} 人</text>
+    </view>
+
+    <view wx:if="{{!loading && following.length === 0}}" class="card empty-box">
+      还没有关注的岩友，返回岩圈输入 ID 搜索关注吧
+    </view>
+
+    <view
+      wx:for="{{following}}"
+      wx:key="openid"
+      class="card user-card"
+      data-openid="{{item.openid}}"
+      bindtap="openUserDetail"
+    >
+      <image class="user-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+      <view class="user-body">
+        <view class="user-head">
+          <text class="user-name">{{item.nickname}}</text>
+          <text wx:if="{{item.cityText}}" class="user-city">{{item.cityText}}</text>
+        </view>
+        <view wx:if="{{item.boulderLevel || item.leadLevel || item.topRopeLevel}}" class="user-levels">
+          <text wx:if="{{item.boulderLevel}}" class="badge badge-accent">抱石 {{item.boulderLevel}}</text>
+          <text wx:if="{{item.leadLevel}}" class="badge badge-cyan">先锋 {{item.leadLevel}}</text>
+          <text wx:if="{{item.topRopeLevel}}" class="badge badge-green">顶绳 {{item.topRopeLevel}}</text>
+        </view>
+        <view wx:if="{{!item.calendarPublic}}" class="user-note">攀岩日历已设为不公开</view>
+      </view>
+      <view
+        class="unfollow-chip"
+        data-openid="{{item.openid}}"
+        data-nickname="{{item.nickname}}"
+        catchtap="unfollowItem"
+      >取关</view>
+    </view>
+  </block>
+
+  <!-- ================= 展开：我的线路 ================= -->
+  <block wx:if="{{type === 'routes'}}">
+    <view class="summary-bar">
+      <text class="summary-title">全部已保存线路</text>
+      <text class="summary-quota">{{routes.length}} / {{maxSavedRoutes}} 条</text>
+    </view>
+
+    <view wx:if="{{!loading && routes.length === 0}}" class="card empty-box">
+      还没有保存的线路，可在攀岩日历打卡弹窗中提取并保存
+    </view>
+
+    <view
+      wx:for="{{routes}}"
+      wx:key="id"
+      class="card route-card"
+      data-id="{{item.id}}"
+      bindtap="openRouteDetail"
+    >
+      <view class="route-card-top">
+        <view class="route-gym">{{item.gym}}</view>
+        <text class="route-date">{{item.date}}</text>
+      </view>
+
+      <view class="route-meta-row">
+        <view class="route-pill">
+          <view class="route-dot" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
+          <text class="route-color">{{item.colorName}}</text>
+          <text class="route-grade">{{item.grade}}</text>
+        </view>
+        <text wx:if="{{item.status}}" class="badge badge-accent">{{item.status}}</text>
+      </view>
+
+      <view wx:if="{{item.images && item.images.length > 0}}" class="route-img-grid" catchtap="noop">
+        <image
+          wx:for="{{item.images}}"
+          wx:for-item="imgUrl"
+          wx:key="*this"
+          class="route-img"
+          src="{{imgUrl}}"
+          mode="aspectFill"
+          data-current="{{imgUrl}}"
+          data-urls="{{item.images}}"
+          catchtap="previewRouteImage"
+        />
+      </view>
+
+      <view wx:if="{{item.notes}}" class="route-notes">{{item.notes}}</view>
+
+      <view class="route-footer" catchtap="noop">
+        <button class="share-mini-btn" open-type="share" data-route="{{item}}">分享线路</button>
+        <text class="del-link" data-id="{{item.id}}" catchtap="deleteRouteItem">删除</text>
+      </view>
+    </view>
+  </block>
+</view>

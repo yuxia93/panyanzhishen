@@ -20,7 +20,12 @@ async function callSocial(action, payload = {}) {
   return result;
 }
 
+const MAX_FOLLOWING = 10;
+const MAX_SAVED_ROUTES = 100;
+
 module.exports = {
+  MAX_FOLLOWING,
+  MAX_SAVED_ROUTES,
   ensureMyId: () => callSocial('ensureMyId'),
   regenerateMyId: () => callSocial('regenerateMyId'),
   searchUserById: (climberId) => callSocial('searchUserById', { climberId }),
@@ -30,5 +35,12 @@ module.exports = {
   listFollowers: () => callSocial('listFollowers'),
   removeFollower: (followerOpenid) => callSocial('removeFollower', { followerOpenid }),
   getUserDetail: (targetOpenid) => callSocial('getUserDetail', { targetOpenid }),
+  saveRouteCard: (route) => callSocial('saveRouteCard', { route }),
+  listMyRoutes: () => callSocial('listMyRoutes'),
+  updateSavedRouteStatus: (routeId, completed) => callSocial('updateSavedRouteStatus', { routeId, completed }),
+  deleteSavedRoute: (routeId) => callSocial('deleteSavedRoute', { routeId }),
+  getSharedRoute: (routeId) => callSocial('getSharedRoute', { routeId }),
+  getStickerBoard: () => callSocial('getStickerBoard'),
+  placeSticker: (stickerKey, page) => callSocial('placeSticker', { stickerKey, page }),
   checkText: (content, scene = 2) => callSocial('checkText', { content, scene })
 };

@@ -10,8 +10,23 @@ const COLLECTIONS = [
   'pyzs_calendar_logs',
   'pyzs_calendar_plans',
   'pyzs_follows',
+  'pyzs_saved_routes',
+  'pyzs_stickers',
   'pyzs_friends',
   'pyzs_messages'
+];
+
+const MAX_FOLLOWING = 10;
+const MAX_SAVED_ROUTES = 100;
+const STICKER_PAGE_CAPACITY = 20;
+const STICKER_KEYS = [
+  '01_hold', '02_chalkbag', '03_shoe', '04_carabiner', '05_quickdraw',
+  '06_rope', '07_harness', '08_crashpad', '09_hangboard', '10_brush',
+  '11_tape', '13_climber_boy', '14_climber_girl', '15_climber_hang',
+  '16_ape_monkey', '17_flash_bolt', '18_trophy', '19_snow_peak',
+  '20_boulder_rock', '21_pine_tree', '22_campfire',
+  'c4_0.3', 'c4_0.4', 'c4_0.5', 'c4_0.75', 'c4_1', 'c4_2',
+  'c4_3', 'c4_4', 'c4_5', 'c4_6', 'c4_7', 'c4_8'
 ];
 
 const ID_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // 去掉易混淆的 I / L / O
@@ -395,6 +410,13 @@ async function followUser(myOpenid, targetOpenid) {
 
   const existing = await findFollow(db, myOpenid, targetId);
   if (!existing) {
+    // 限制每人最多只能关注 10 位岩友
+    const currentFollows = await fetchAllWhere(db, 'pyzs_follows', { followerOpenid: myOpenid });
+    const uniqueTargets = new Set(currentFollows.map((d) => d && d.targetOpenid).filter(Boolean));
+    if (uniqueTargets.size >= MAX_FOLLOWING) {
+      return { code: 400, message: `最多只能关注 ${MAX_FOLLOWING} 位岩友` };
+    }
+
     await db.collection('pyzs_follows').add({
       data: {
         pairKey: makeFollowKey(myOpenid, targetId),
@@ -922,6 +944,437 @@ async function deleteMessage(myOpenid, messageId) {
   return { code: 0 };
 }
 
+function generateRouteUid() {
+  return `RT_${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+}
+
+// ================= 线路星球（抱石/难度、唯一标识、创建人、完攀收集册、分享加入，上限 100 条） =================
+function normalizeSavedRouteDoc(doc) {
+  const routeType = doc.routeType === 'lead' ? 'lead' : 'boulder';
+  const creatorNickname = doc.creatorNickname || doc.authorNickname || '攀岩岩友';
+  const creatorAvatar = doc.creatorAvatar || doc.authorAvatar || '/images/default-avatar.png';
+  const creatorOpenid = doc.creatorOpenid || doc.authorOpenid || doc._openid || '';
+  return {
+    id: doc._id,
+    routeUid: doc.routeUid || doc._id,
+    routeType,
+    routeTypeLabel: routeType === 'lead' ? '难度' : '抱石',
+    creatorOpenid,
+    creatorNickname,
+    creatorAvatar,
+    authorOpenid: creatorOpenid,
+    authorNickname: creatorNickname,
+    authorAvatar: creatorAvatar,
+    gym: doc.gym || '未命名岩馆',
+    grade: doc.grade || '',
+    colorName: doc.colorName || '',
+    colorHex: doc.colorHex || '#14B8A6',
+    colorBorder: doc.colorBorder || '#0D9488',
+    status: doc.status || '',
+    images: Array.isArray(doc.images) ? doc.images.slice(0, 6) : [],
+    notes: doc.notes || '',
+    date: doc.date || '',
+    completed: Boolean(doc.completed),
+    completedAt: doc.completedAt || 0,
+    createdAt: doc.createdAt || 0
+  };
+}
+
+async function saveRouteCard(myOpenid, rawRoute = {}) {
+  const routeType = rawRoute.routeType === 'lead' ? 'lead' : 'boulder';
+  const gym = String(rawRoute.gym || '').trim() || '未命名岩馆';
+  const grade = String(rawRoute.grade || '').trim();
+  const colorName = String(rawRoute.colorName || '').trim();
+  const colorHex = String(rawRoute.colorHex || '#14B8A6').trim();
+  const colorBorder = String(rawRoute.colorBorder || '#0D9488').trim();
+  const status = String(rawRoute.status || '').trim();
+  const notes = String(rawRoute.notes || '').trim().slice(0, 240);
+  const date = String(rawRoute.date || getBeijingTodayStr()).trim();
+  const completed = Boolean(rawRoute.completed);
+  const images = Array.isArray(rawRoute.images)
+    ? rawRoute.images.filter((u) => typeof u === 'string' && u.trim()).slice(0, 6)
+    : [];
+
+  if (!grade && !colorName) {
+    return { code: 400, message: '缺少线路颜色或难度信息' };
+  }
+
+  const sec = await checkTextSecurity(myOpenid, `${gym} ${notes}`, 4);
+  if (!sec.pass) {
+    return { code: 422, message: sec.message };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  const existing = await fetchAllWhere(db, 'pyzs_saved_routes', { _openid: myOpenid });
+  if (existing.length >= MAX_SAVED_ROUTES) {
+    return { code: 400, message: `最多只能保存 ${MAX_SAVED_ROUTES} 条线路，请先删除旧线路` };
+  }
+
+  // 若通过分享链接加入，优先从源线路保留原始创建人信息与全局唯一 routeUid；否则新生成唯一 routeUid 并以当前用户为创建人
+  const myProfile = await getRawProfileDoc(db, myOpenid);
+  let creatorOpenid = myOpenid;
+  let creatorNickname = (myProfile && myProfile.nickname) || '攀岩岩友';
+  let creatorAvatar = (myProfile && myProfile.avatarUrl) || '/images/default-avatar.png';
+  let routeUid = '';
+
+  const fromSharedRouteId = String(rawRoute.fromSharedRouteId || '').trim();
+  if (fromSharedRouteId) {
+    try {
+      const originRes = await db.collection('pyzs_saved_routes').doc(fromSharedRouteId).get();
+      const originDoc = originRes && originRes.data;
+      if (originDoc) {
+        routeUid = originDoc.routeUid || originDoc._id;
+        creatorOpenid = originDoc.creatorOpenid || originDoc.authorOpenid || originDoc._openid || creatorOpenid;
+        creatorNickname = originDoc.creatorNickname || originDoc.authorNickname || creatorNickname;
+        creatorAvatar = originDoc.creatorAvatar || originDoc.authorAvatar || creatorAvatar;
+      }
+    } catch (e) {
+      if (rawRoute.routeUid) {
+        routeUid = String(rawRoute.routeUid).trim().slice(0, 48);
+      }
+      if (rawRoute.creatorNickname) {
+        creatorNickname = String(rawRoute.creatorNickname).trim().slice(0, 32) || creatorNickname;
+      }
+      if (rawRoute.creatorAvatar) {
+        creatorAvatar = String(rawRoute.creatorAvatar).trim() || creatorAvatar;
+      }
+    }
+  } else if (rawRoute.preserveCreator && rawRoute.creatorNickname) {
+    if (rawRoute.routeUid) {
+      routeUid = String(rawRoute.routeUid).trim().slice(0, 48);
+    }
+    creatorNickname = String(rawRoute.creatorNickname).trim().slice(0, 32) || creatorNickname;
+    if (rawRoute.creatorAvatar) {
+      creatorAvatar = String(rawRoute.creatorAvatar).trim() || creatorAvatar;
+    }
+  }
+
+  // 防重复加入同一条线路（按不可变 routeUid 判定）
+  if (routeUid && existing.some((d) => (d.routeUid || d._id) === routeUid)) {
+    return { code: 400, message: '这条线路已经在你的线路星球中了' };
+  }
+
+  if (!routeUid) {
+    routeUid = generateRouteUid();
+  }
+
+  const now = Date.now();
+  const payload = {
+    _openid: myOpenid,
+    routeUid,
+    routeType,
+    creatorOpenid,
+    creatorNickname,
+    creatorAvatar,
+    authorOpenid: creatorOpenid,
+    authorNickname: creatorNickname,
+    authorAvatar: creatorAvatar,
+    gym,
+    grade,
+    colorName,
+    colorHex,
+    colorBorder,
+    status,
+    images,
+    notes,
+    date,
+    completed,
+    completedAt: completed ? now : 0,
+    createdAt: now
+  };
+
+  const res = await db.collection('pyzs_saved_routes').add({ data: payload });
+  return {
+    code: 0,
+    route: normalizeSavedRouteDoc({ _id: res._id, ...payload }),
+    count: existing.length + 1,
+    maxCount: MAX_SAVED_ROUTES
+  };
+}
+
+async function listMyRoutes(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  const docs = await fetchAllWhere(db, 'pyzs_saved_routes', { _openid: myOpenid }, 'createdAt', 'desc');
+  return {
+    code: 0,
+    routes: docs.map(normalizeSavedRouteDoc),
+    maxCount: MAX_SAVED_ROUTES
+  };
+}
+
+async function updateSavedRouteStatus(myOpenid, routeId, completed) {
+  const id = String(routeId || '').trim();
+  if (!id) return { code: 400, message: '缺少线路 ID' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_saved_routes').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '线路不存在' };
+  }
+
+  if (!doc || doc._openid !== myOpenid) {
+    return { code: 403, message: '无权修改该线路状态' };
+  }
+
+  const isCompleted = Boolean(completed);
+  const completedAt = isCompleted ? Date.now() : 0;
+  await db.collection('pyzs_saved_routes').doc(id).update({
+    data: {
+      completed: isCompleted,
+      completedAt
+    }
+  });
+
+  // 完攀一条唯一线路（按不可变 routeUid 防刷）：50% 概率掉落 1 张贴纸
+  let droppedSticker = null;
+  let stickerBoard = null;
+  if (isCompleted) {
+    const routeUid = String(doc.routeUid || doc._id);
+    const rollRes = await rollStickerDropForRoute(db, myOpenid, routeUid);
+    droppedSticker = rollRes.droppedSticker;
+    stickerBoard = rollRes.stickerBoard;
+  }
+
+  return {
+    code: 0,
+    route: normalizeSavedRouteDoc({
+      ...doc,
+      completed: isCompleted,
+      completedAt
+    }),
+    droppedSticker,
+    stickerBoard
+  };
+}
+
+// ================= 贴纸系统（单用户轻量文档 pyzs_stickers，50% 掉落 + 按 routeUid 防刷 + 分页随机贴纸板） =================
+function sanitizeUnplacedMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.keys(raw).forEach((k) => {
+    if (!STICKER_KEYS.includes(k)) return;
+    const n = Math.floor(Number(raw[k]) || 0);
+    if (n > 0) out[k] = n;
+  });
+  return out;
+}
+
+function formatStickerBoard(doc) {
+  const unplaced = sanitizeUnplacedMap(doc && doc.unplaced);
+  const unplacedTotal = Object.values(unplaced).reduce((s, n) => s + n, 0);
+  const placed = Array.isArray(doc && doc.placed)
+    ? doc.placed.filter((item) => item && STICKER_KEYS.includes(item.k))
+    : [];
+  return {
+    unplaced,
+    unplacedTotal,
+    placed,
+    pageCapacity: STICKER_PAGE_CAPACITY
+  };
+}
+
+async function getOrInitStickerDoc(db, myOpenid) {
+  await ensureCollection(db, 'pyzs_stickers');
+  try {
+    const res = await db.collection('pyzs_stickers').doc(myOpenid).get();
+    if (res && res.data) {
+      return {
+        _openid: myOpenid,
+        unplaced: sanitizeUnplacedMap(res.data.unplaced),
+        placed: Array.isArray(res.data.placed) ? res.data.placed : [],
+        rolledRouteUids: Array.isArray(res.data.rolledRouteUids) ? res.data.rolledRouteUids : [],
+        updatedAt: res.data.updatedAt || 0
+      };
+    }
+  } catch (e) {
+    // 文档尚不存在
+  }
+  return {
+    _openid: myOpenid,
+    unplaced: {},
+    placed: [],
+    rolledRouteUids: [],
+    updatedAt: 0
+  };
+}
+
+async function saveStickerDoc(db, myOpenid, doc) {
+  await ensureCollection(db, 'pyzs_stickers');
+  const payload = {
+    _openid: myOpenid,
+    unplaced: sanitizeUnplacedMap(doc.unplaced),
+    placed: Array.isArray(doc.placed) ? doc.placed : [],
+    rolledRouteUids: Array.isArray(doc.rolledRouteUids) ? doc.rolledRouteUids : [],
+    updatedAt: Date.now()
+  };
+  await db.collection('pyzs_stickers').doc(myOpenid).set({ data: payload });
+  return payload;
+}
+
+async function rollStickerDropForRoute(db, myOpenid, routeUid) {
+  const stickerDoc = await getOrInitStickerDoc(db, myOpenid);
+  const uid = String(routeUid || '').trim();
+  if (!uid || stickerDoc.rolledRouteUids.includes(uid)) {
+    return {
+      droppedSticker: null,
+      stickerBoard: formatStickerBoard(stickerDoc)
+    };
+  }
+
+  // 无论是否掉落均记录该唯一线路已判定，防止删除重加或反复切换刷贴纸
+  const nextRolled = [...stickerDoc.rolledRouteUids, uid];
+  const nextUnplaced = { ...stickerDoc.unplaced };
+  let droppedSticker = null;
+
+  // 50% 概率掉落 1 张贴纸
+  if (crypto.randomInt(0, 2) === 1) {
+    const key = STICKER_KEYS[crypto.randomInt(0, STICKER_KEYS.length)];
+    nextUnplaced[key] = (nextUnplaced[key] || 0) + 1;
+    droppedSticker = { key };
+  }
+
+  const saved = await saveStickerDoc(db, myOpenid, {
+    ...stickerDoc,
+    unplaced: nextUnplaced,
+    rolledRouteUids: nextRolled
+  });
+
+  return {
+    droppedSticker,
+    stickerBoard: formatStickerBoard(saved)
+  };
+}
+
+async function getStickerBoard(myOpenid) {
+  const db = cloud.database();
+  const doc = await getOrInitStickerDoc(db, myOpenid);
+  return {
+    code: 0,
+    stickerBoard: formatStickerBoard(doc)
+  };
+}
+
+async function placeSticker(myOpenid, stickerKey, pageIndex) {
+  const key = String(stickerKey || '').trim();
+  const page = Math.max(0, Math.min(49, Math.floor(Number(pageIndex) || 0)));
+
+  if (!STICKER_KEYS.includes(key)) {
+    return { code: 400, message: '无效的贴纸类型' };
+  }
+
+  const db = cloud.database();
+  const doc = await getOrInitStickerDoc(db, myOpenid);
+  const owned = Number(doc.unplaced[key]) || 0;
+  if (owned <= 0) {
+    return { code: 400, message: '暂无该待贴贴纸' };
+  }
+
+  const usedSlots = new Set();
+  doc.placed.forEach((item) => {
+    if (item && Number(item.p) === page) {
+      usedSlots.add(Number(item.s));
+    }
+  });
+
+  if (usedSlots.size >= STICKER_PAGE_CAPACITY) {
+    return {
+      code: 400,
+      message: `本页已贴满（${STICKER_PAGE_CAPACITY}/${STICKER_PAGE_CAPACITY}），请先翻页再贴`
+    };
+  }
+
+  const emptySlots = [];
+  for (let s = 0; s < STICKER_PAGE_CAPACITY; s += 1) {
+    if (!usedSlots.has(s)) emptySlots.push(s);
+  }
+  const slot = emptySlots[crypto.randomInt(0, emptySlots.length)];
+  const dx = crypto.randomInt(-14, 15);
+  const dy = crypto.randomInt(-16, 17);
+  const rot = crypto.randomInt(-14, 15);
+
+  const placedItem = {
+    id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    k: key,
+    p: page,
+    s: slot,
+    x: dx,
+    y: dy,
+    r: rot,
+    t: Date.now()
+  };
+
+  const nextUnplaced = { ...doc.unplaced };
+  if (owned <= 1) {
+    delete nextUnplaced[key];
+  } else {
+    nextUnplaced[key] = owned - 1;
+  }
+
+  const saved = await saveStickerDoc(db, myOpenid, {
+    ...doc,
+    unplaced: nextUnplaced,
+    placed: [...doc.placed, placedItem]
+  });
+
+  return {
+    code: 0,
+    placedItem,
+    stickerBoard: formatStickerBoard(saved)
+  };
+}
+
+async function deleteSavedRoute(myOpenid, routeId) {
+  const id = String(routeId || '').trim();
+  if (!id) return { code: 400, message: '缺少线路 ID' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_saved_routes').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '线路不存在' };
+  }
+
+  if (!doc || doc._openid !== myOpenid) {
+    return { code: 403, message: '无权删除该线路' };
+  }
+
+  await db.collection('pyzs_saved_routes').doc(id).remove();
+  return { code: 0 };
+}
+
+async function getSharedRoute(routeId) {
+  const id = String(routeId || '').trim();
+  if (!id) return { code: 400, message: '缺少分享线路标识' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  try {
+    const res = await db.collection('pyzs_saved_routes').doc(id).get();
+    const doc = res && res.data;
+    if (!doc) return { code: 404, message: '该分享线路已不存在' };
+    return {
+      code: 0,
+      route: normalizeSavedRouteDoc(doc)
+    };
+  } catch (e) {
+    return { code: 404, message: '该分享线路已不存在' };
+  }
+}
+
 async function checkTextSecurity(openid, content, scene = 2) {
   const text = String(content || '').trim();
   if (!text) return { pass: true };
@@ -990,6 +1443,22 @@ exports.main = async (event = {}) => {
       return removeFollower(myOpenid, event.followerOpenid);
     case 'getUserDetail':
       return getUserDetail(myOpenid, event.targetOpenid);
+    // 线路星球（新增 / 列表 / 完攀状态切换 / 删除 / 分享查看）
+    case 'saveRouteCard':
+      return saveRouteCard(myOpenid, event.route);
+    case 'listMyRoutes':
+      return listMyRoutes(myOpenid);
+    case 'updateSavedRouteStatus':
+      return updateSavedRouteStatus(myOpenid, event.routeId, event.completed);
+    case 'deleteSavedRoute':
+      return deleteSavedRoute(myOpenid, event.routeId);
+    case 'getSharedRoute':
+      return getSharedRoute(event.routeId);
+    // 贴纸板（查询 / 随机空白位贴上）
+    case 'getStickerBoard':
+      return getStickerBoard(myOpenid);
+    case 'placeSticker':
+      return placeSticker(myOpenid, event.stickerKey, event.page);
     // 好友 / 留言（体验版 play 兼容）
     case 'listFriends':
       return listFriends(myOpenid);

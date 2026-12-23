@@ -1,5 +1,5 @@
-<view class="page-wrap">
-  <!-- 通过 ID 搜索关注岩友 -->
+<view class="yanquan-page">
+  <!-- 顶部 ID 搜索关注栏 -->
   <view class="card search-card">
     <view class="search-row">
       <view class="search-input-wrap">
@@ -17,7 +17,6 @@
       <view class="search-btn" bindtap="onSearchId">{{searching ? '搜索中' : '搜索'}}</view>
     </view>
 
-    <!-- 搜索结果（不展示对方 ID） -->
     <view wx:if="{{searchNotFound}}" class="search-empty">
       未找到该 ID 对应的岩友，请核对后重试
     </view>
@@ -47,37 +46,59 @@
     </view>
   </view>
 
-  <!-- 关注列表 -->
-  <view class="list-head">
-    <text class="list-title">我的关注</text>
-    <text class="list-count">{{following.length}} 人</text>
-  </view>
-
-  <view wx:if="{{!loading && following.length === 0}}" class="card empty-friends">
-    <view class="empty-title">还没有关注的岩友</view>
-    <view class="empty-sub">在上方输入岩友的专属 ID，即可搜索并添加关注</view>
-  </view>
-
-  <view
-    wx:for="{{following}}"
-    wx:key="openid"
-    class="card friend-card"
-    data-openid="{{item.openid}}"
-    bindtap="openUserDetail"
-  >
-    <image class="friend-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
-    <view class="friend-body">
-      <view class="friend-head">
-        <text class="friend-name">{{item.nickname}}</text>
-        <text wx:if="{{item.cityText}}" class="friend-city">{{item.cityText}}</text>
+  <!-- 我的线路唯一入口按钮（跳转动态球形页） -->
+  <view class="my-routes-entry-btn" hover-class="my-routes-entry-hover" bindtap="openRouteSphere">
+    <view class="entry-left">
+      <view class="entry-orb">
+        <view class="entry-orb-ring"></view>
+        <view class="entry-orb-dot"></view>
       </view>
-      <view wx:if="{{item.boulderLevel || item.leadLevel || item.topRopeLevel}}" class="friend-levels">
-        <text wx:if="{{item.boulderLevel}}" class="badge badge-accent">抱石 {{item.boulderLevel}}</text>
-        <text wx:if="{{item.leadLevel}}" class="badge badge-cyan">先锋 {{item.leadLevel}}</text>
-        <text wx:if="{{item.topRopeLevel}}" class="badge badge-green">顶绳 {{item.topRopeLevel}}</text>
+      <view class="entry-text-col">
+        <text class="entry-title">线路星球</text>
+        <text class="entry-sub">已保存的线路（{{savedRouteCount}}/{{maxSavedRoutes}}）</text>
       </view>
-      <view wx:if="{{!item.calendarPublic}}" class="cal-private-note">攀岩日历已设为不公开</view>
     </view>
-    <text class="friend-arrow">›</text>
+    <text class="entry-arrow">›</text>
+  </view>
+
+  <!-- 我的关注 -->
+  <view class="card follow-card">
+    <view class="half-head">
+      <view class="half-title-wrap">
+        <text class="half-title">我的关注</text>
+        <text class="half-quota">{{following.length}}/{{maxFollowing}}</text>
+      </view>
+      <view class="more-btn" data-type="following" bindtap="openMore">更多 ›</view>
+    </view>
+
+    <scroll-view scroll-y="true" class="half-scroll">
+      <view wx:if="{{!loading && following.length === 0}}" class="half-empty">
+        <view class="empty-title">还没有关注的岩友</view>
+        <view class="empty-sub">输入上方岩友 ID 搜索并关注（最多 {{maxFollowing}} 人）</view>
+      </view>
+
+      <view
+        wx:for="{{following}}"
+        wx:key="openid"
+        class="mini-item"
+        data-openid="{{item.openid}}"
+        bindtap="openUserDetail"
+      >
+        <image class="mini-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+        <view class="friend-body">
+          <view class="friend-head">
+            <text class="friend-name">{{item.nickname}}</text>
+            <text wx:if="{{item.cityText}}" class="friend-city">{{item.cityText}}</text>
+          </view>
+          <view wx:if="{{item.boulderLevel || item.leadLevel || item.topRopeLevel}}" class="friend-levels">
+            <text wx:if="{{item.boulderLevel}}" class="badge badge-accent">抱石 {{item.boulderLevel}}</text>
+            <text wx:if="{{item.leadLevel}}" class="badge badge-cyan">先锋 {{item.leadLevel}}</text>
+            <text wx:if="{{item.topRopeLevel}}" class="badge badge-green">顶绳 {{item.topRopeLevel}}</text>
+          </view>
+          <view wx:elif="{{!item.calendarPublic}}" class="cal-private-note">攀岩日历已设为不公开</view>
+        </view>
+        <text class="friend-arrow">›</text>
+      </view>
+    </scroll-view>
   </view>
 </view>

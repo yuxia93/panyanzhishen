@@ -4,6 +4,9 @@ Page({
   data: {
     loading: true,
     following: [],
+    savedRouteCount: 0,
+    maxFollowing: social.MAX_FOLLOWING,
+    maxSavedRoutes: social.MAX_SAVED_ROUTES,
 
     searchKeyword: '',
     searching: false,
@@ -13,13 +16,12 @@ Page({
   },
 
   onShow() {
-    // 顺手确保当前用户已生成唯一 ID（仅存云端，不在岩圈展示他人 ID）
     social.ensureMyId().catch(() => {});
-    this.loadFollowing();
+    this.loadAll();
   },
 
   async onPullDownRefresh() {
-    await this.loadFollowing();
+    await this.loadAll();
     wx.stopPullDownRefresh();
   },
 
@@ -27,17 +29,21 @@ Page({
     return Array.isArray(city) && city.length > 0 ? city.slice(0, 2).join(' · ') : '';
   },
 
-  async loadFollowing() {
+  async loadAll() {
     this.setData({ loading: true });
     try {
-      const res = await social.listFollowing();
-      const list = (res.following || []).map((u) => ({
+      const [followRes, routesRes] = await Promise.all([
+        social.listFollowing().catch(() => ({ following: [] })),
+        social.listMyRoutes().catch(() => ({ routes: [] }))
+      ]);
+      const following = (followRes.following || []).map((u) => ({
         ...u,
         cityText: this.formatCity(u.city)
       }));
-      this.setData({ following: list });
+      const savedRouteCount = (routesRes.routes || []).length;
+      this.setData({ following, savedRouteCount });
     } catch (err) {
-      console.warn('[yanquan] listFollowing failed:', err);
+      console.warn('[yanquan] loadAll failed:', err);
     } finally {
       this.setData({ loading: false });
     }
@@ -96,23 +102,29 @@ Page({
   async followSearchedUser() {
     const sr = this.data.searchResult;
     if (!sr || !sr.user || sr.isSelf || sr.isFollowed || this.data.followingAction) return;
+    if (this.data.following.length >= this.data.maxFollowing) {
+      wx.showToast({ title: `最多只能关注 ${this.data.maxFollowing} 位岩友`, icon: 'none' });
+      return;
+    }
 
     this.setData({ followingAction: true });
     wx.showLoading({ title: '关注中...', mask: true });
     let ok = false;
+    let errMsg = '关注失败，请重试';
     try {
       await social.followUser(sr.user.openid);
       this.setData({ 'searchResult.isFollowed': true });
-      await this.loadFollowing();
+      await this.loadAll();
       ok = true;
     } catch (err) {
       console.error('[yanquan] followUser failed:', err);
+      if (err && err.message) errMsg = err.message;
     } finally {
       this.setData({ followingAction: false });
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '已关注该岩友' : '关注失败，请重试',
+      title: ok ? '已关注该岩友' : errMsg,
       icon: ok ? 'success' : 'none'
     });
   },
@@ -122,6 +134,19 @@ Page({
     if (!openid) return;
     wx.navigateTo({
       url: `/pages/friend-detail/friend-detail?openid=${encodeURIComponent(openid)}`
+    });
+  },
+
+  openRouteSphere() {
+    wx.navigateTo({
+      url: '/pages/route-sphere/route-sphere'
+    });
+  },
+
+  openMore(e) {
+    const type = e.currentTarget.dataset.type || 'following';
+    wx.navigateTo({
+      url: `/pages/yanquan-more/yanquan-more?type=${encodeURIComponent(type)}`
     });
   }
 });

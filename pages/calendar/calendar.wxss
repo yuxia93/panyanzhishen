@@ -328,6 +328,10 @@
   box-sizing: border-box;
 }
 
+.plan-goal-textarea {
+  height: 112rpx;
+}
+
 .time-range-row {
   display: flex;
   align-items: center;
@@ -463,11 +467,15 @@
   white-space: nowrap;
 }
 
+.draft-routes-section {
+  margin-top: 14rpx;
+}
+
 .draft-routes {
   display: flex;
   flex-wrap: wrap;
   gap: 10rpx;
-  margin-top: 14rpx;
+  margin-top: 12rpx;
 }
 
 .route-tag-item {
@@ -477,7 +485,7 @@
   background-color: #FFFFFF;
   border: 1rpx solid #DCEAE6;
   border-radius: 999rpx;
-  padding: 6rpx 16rpx;
+  padding: 7rpx 16rpx;
   font-size: 24rpx;
   color: #1F2D3D;
 }

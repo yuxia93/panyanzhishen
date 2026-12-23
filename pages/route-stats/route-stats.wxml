@@ -1,0 +1,191 @@
+<view class="stats-page">
+  <view wx:if="{{loading}}" class="card loading-box">正在统计完攀数据...</view>
+
+  <block wx:else>
+    <!-- 段位与积分 Hero 卡片 -->
+    <view class="hero-card">
+      <view class="hero-top">
+        <view class="rank-badge-wrap">
+          <view class="rank-swatch" style="background-color: {{stats.rankInfo.swatch}}; border-color: {{stats.rankInfo.border}};"></view>
+          <text class="rank-badge-txt">当前段位：{{stats.rankInfo.label}}</text>
+          <text class="rank-color-tag">收集册{{stats.rankInfo.colorName}}</text>
+        </view>
+        <view class="rule-btn" bindtap="openRuleModal">积分规则 ›</view>
+      </view>
+
+      <!-- 双积分：段位小积分（晋升清零） + 累计总积分 -->
+      <view class="dual-score-row">
+        <view class="score-box score-box-primary">
+          <view class="score-box-lbl">当前小积分</view>
+          <view class="score-num-line">
+            <text class="score-num-main">{{stats.minorPoints}}</text>
+            <text class="score-unit">分</text>
+          </view>
+          <view class="score-box-hint">晋升下一段后清零</view>
+        </view>
+
+        <view class="score-box">
+          <view class="score-box-lbl">累计总积分</view>
+          <view class="score-num-line">
+            <text class="score-num-total">{{stats.totalPoints}}</text>
+            <text class="score-unit">分</text>
+          </view>
+          <view class="score-box-hint">完攀 {{stats.completedCount}} · 待攀 {{stats.pendingCount}}</view>
+        </view>
+      </view>
+
+      <!-- 下一段位晋升条件进度 -->
+      <view class="promo-card">
+        <view class="promo-head">
+          <text class="promo-title">晋升 {{stats.nextRankLabel}} 条件</text>
+          <text class="promo-sub">达成即自动晋升并清零小积分</text>
+        </view>
+        <view wx:for="{{stats.nextRequirements}}" wx:key="grade" class="promo-req-row">
+          <view class="promo-req-top">
+            <text class="promo-req-desc">{{item.desc}}</text>
+            <text class="promo-req-state {{item.done ? 'promo-req-done' : ''}}">{{item.done ? '已达成 ✓' : '进行中'}}</text>
+          </view>
+          <view class="promo-bar-bg">
+            <view class="promo-bar-fill {{item.done ? 'promo-bar-done' : ''}}" style="width: {{item.pct}}%;"></view>
+          </view>
+        </view>
+      </view>
+
+      <view class="hero-metrics">
+        <view class="metric-cell">
+          <view class="metric-val metric-val-boulder">{{stats.boulderPoints}} <text class="metric-unit">分</text></view>
+          <view class="metric-lbl">抱石 · {{stats.boulderCount}} 条</view>
+        </view>
+        <view class="metric-divider"></view>
+        <view class="metric-cell">
+          <view class="metric-val metric-val-lead">{{stats.leadPoints}} <text class="metric-unit">分</text></view>
+          <view class="metric-lbl">难度 · {{stats.leadCount}} 条</view>
+        </view>
+      </view>
+
+      <view wx:if="{{stats.completedCount > 0}}" class="hero-best-row">
+        <view class="best-pill">最高抱石：<text class="best-val">{{stats.highestBoulder}}</text></view>
+        <view class="best-pill">最高难度：<text class="best-val">{{stats.highestLead}}</text></view>
+      </view>
+    </view>
+
+    <!-- 完攀等级分布与积分明细 -->
+    <view class="card section-card">
+      <view class="section-head">
+        <text class="section-title">等级分布</text>
+        <view class="tab-switch">
+          <view
+            class="tab-item {{activeTab === 'boulder' ? 'tab-item-boulder' : ''}}"
+            data-tab="boulder"
+            bindtap="switchTab"
+          >抱石 ({{stats.boulderCount}})</view>
+          <view
+            class="tab-item {{activeTab === 'lead' ? 'tab-item-lead' : ''}}"
+            data-tab="lead"
+            bindtap="switchTab"
+          >难度 ({{stats.leadCount}})</view>
+        </view>
+      </view>
+
+      <view wx:if="{{activeBreakdown.length === 0}}" class="empty-block">
+        <view class="empty-title">暂无已完攀的{{activeTab === 'lead' ? '难度' : '抱石'}}线路</view>
+        <view class="empty-sub">在线路星球标记完攀后会自动计入积分统计</view>
+      </view>
+
+      <view wx:else class="grade-list">
+        <view wx:for="{{activeBreakdown}}" wx:key="grade" class="grade-row">
+          <view class="grade-badge {{activeTab === 'lead' ? 'grade-badge-lead' : 'grade-badge-boulder'}}">{{item.grade}}</view>
+          <view class="grade-bar-wrap">
+            <view
+              class="grade-bar-fill {{activeTab === 'lead' ? 'grade-bar-lead' : 'grade-bar-boulder'}}"
+              style="width: {{item.barPct}}%;"
+            ></view>
+          </view>
+          <view class="grade-right">
+            <text class="grade-count">{{item.count}} 条</text>
+            <text class="grade-pts">+{{item.points}} 分</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 各岩馆完攀统计 -->
+    <view wx:if="{{stats.gymStats.length > 0}}" class="card section-card">
+      <view class="section-head">
+        <text class="section-title">岩馆战绩</text>
+        <text class="section-sub">{{stats.gymStats.length}} 家岩馆</text>
+      </view>
+
+      <view class="gym-list">
+        <view wx:for="{{stats.gymStats}}" wx:key="gym" class="gym-row">
+          <view class="gym-left">
+            <view class="gym-name">{{item.gym}}</view>
+            <view class="gym-meta">
+              <text wx:if="{{item.boulderCount > 0}}" class="gym-tag gym-tag-boulder">抱石 {{item.boulderCount}}</text>
+              <text wx:if="{{item.leadCount > 0}}" class="gym-tag gym-tag-lead">难度 {{item.leadCount}}</text>
+            </view>
+          </view>
+          <view class="gym-right">
+            <view class="gym-pts">+{{item.points}} 分</view>
+            <view class="gym-total">共 {{item.totalCount}} 条</view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 积分与段位规则说明弹窗 -->
+  <view wx:if="{{showRuleModal}}" class="modal-mask" bindtap="closeRuleModal">
+    <view class="rule-modal-card" catchtap="noop">
+      <view class="rule-modal-head">
+        <text class="rule-modal-title">段位与积分规则</text>
+        <view class="modal-close-btn" bindtap="closeRuleModal">× 关闭</view>
+      </view>
+
+      <scroll-view scroll-y="true" class="rule-scroll">
+        <view class="rule-group">
+          <view class="rule-group-title">
+            <text class="rule-dot rule-dot-rank"></text>
+            <text>段位晋升与收集册配色</text>
+          </view>
+          <view class="rank-rule-note">
+            初始 0 段；累积 &gt; 2 条 V1 晋升 1 段；累积 &gt; 2 条 Vn 且 &gt; 4 条 V(n-1) 晋升 n 段（n≥2）。每次晋升后小积分清零。
+          </view>
+          <view class="rank-color-grid">
+            <view wx:for="{{rankThemes}}" wx:key="rank" class="rank-color-chip">
+              <view class="rank-swatch" style="background-color: {{item.swatch}}; border-color: {{item.border}};"></view>
+              <text class="rule-grade">{{item.rank === 6 ? '6段+' : item.rank + '段'}}</text>
+              <text class="rank-color-name">{{item.colorName}}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="rule-group">
+          <view class="rule-group-title">
+            <text class="rule-dot rule-dot-boulder"></text>
+            <text>抱石积分（V 级）</text>
+          </view>
+          <view class="rule-grid">
+            <view wx:for="{{boulderRules}}" wx:key="label" class="rule-chip">
+              <text class="rule-grade">{{item.label}}</text>
+              <text class="rule-score">{{item.points}} 分</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="rule-group rule-group-last">
+          <view class="rule-group-title">
+            <text class="rule-dot rule-dot-lead"></text>
+            <text>难度积分（5.x 级）</text>
+          </view>
+          <view class="rule-grid">
+            <view wx:for="{{leadRules}}" wx:key="label" class="rule-chip">
+              <text class="rule-grade">{{item.label}}</text>
+              <text class="rule-score rule-score-lead">{{item.points}} 分</text>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</view>

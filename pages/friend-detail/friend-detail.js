@@ -246,18 +246,20 @@ Page({
     this.setData({ followBusy: true });
     wx.showLoading({ title: '关注中...', mask: true });
     let ok = false;
+    let errMsg = '';
     try {
       await social.followUser(this.data.targetOpenid);
       this.setData({ isFollowed: true });
       ok = true;
     } catch (err) {
       console.error('[friend-detail] followUser failed:', err);
+      errMsg = (err && err.message) || '';
     } finally {
       this.setData({ followBusy: false });
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '已关注' : '关注失败，请重试',
+      title: ok ? '已关注' : (errMsg || '关注失败，请重试'),
       icon: ok ? 'success' : 'none'
     });
   },
