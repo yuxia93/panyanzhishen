@@ -707,3 +707,38 @@
   border: 1rpx solid #FECACA;
   color: #DC2626;
 }
+
+.tool-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.tool-entry-card:active {
+  background-color: #F4FBF9;
+}
+
+.tool-entry-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.tool-entry-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 6rpx;
+}
+
+.tool-entry-sub {
+  font-size: 23rpx;
+  color: #7A8B99;
+}
+
+.tool-entry-arrow {
+  flex-shrink: 0;
+  font-size: 25rpx;
+  font-weight: 500;
+  color: #0D9488;
+}

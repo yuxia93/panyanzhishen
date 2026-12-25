@@ -216,6 +216,10 @@ Page({
     wx.navigateTo({ url: '/pages/profile-edit/profile-edit' });
   },
 
+  goHoldMarker() {
+    wx.navigateTo({ url: '/pages/hold-marker/hold-marker' });
+  },
+
   // ================= 生成岩友资料卡 =================
   async generateClimberCard() {
     wx.showLoading({ title: '正在生成岩友资料卡...', mask: true });

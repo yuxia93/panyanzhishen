@@ -10,7 +10,8 @@
     "pages/route-share/route-share",
     "pages/route-sphere/route-sphere",
     "pages/route-stats/route-stats",
-    "pages/gym-routes/gym-routes"
+    "pages/gym-routes/gym-routes",
+    "pages/hold-marker/hold-marker"
   ],
 
   "window": {
