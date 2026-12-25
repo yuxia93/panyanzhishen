@@ -17,7 +17,9 @@
 .sphere-canvas-hidden {
   position: fixed;
   left: -200vw;
-  top: 0;
+  top: -200vh;
+  visibility: hidden;
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -58,12 +60,41 @@
   font-weight: 500;
 }
 
+.top-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  pointer-events: auto;
+}
+
+.gym-lib-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+  border: 1rpx solid #F59E0B;
+  box-shadow: 0 6rpx 16rpx rgba(217, 119, 6, 0.16);
+}
+
+.gym-lib-star {
+  font-size: 20rpx;
+  color: #D97706;
+}
+
+.gym-lib-txt {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #92400E;
+}
+
 .stats-entry-pill {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  padding: 10rpx 22rpx;
+  padding: 10rpx 20rpx;
   border-radius: 999rpx;
   background-color: rgba(255, 255, 255, 0.94);
   border: 1rpx solid #BAE6DF;
@@ -373,6 +404,24 @@
   flex-shrink: 0;
 }
 
+/* 岩馆认证徽章 */
+.cert-badge {
+  display: inline-block;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #B45309;
+  background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+  border: 1rpx solid #F59E0B;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  flex-shrink: 0;
+}
+
+.cert-badge-sm {
+  font-size: 18rpx;
+  padding: 2rpx 10rpx;
+}
+
 /* 类型标签 */
 .type-pill {
   display: inline-block;
@@ -577,15 +626,59 @@
   background-color: #EEF6F4;
 }
 
-.detail-note-box {
+.detail-desc-box {
   padding: 14rpx 16rpx;
   border-radius: 14rpx;
-  background-color: #F7FBFA;
-  border: 1rpx solid #E5F0ED;
+  background-color: #F4F9F8;
+  border: 1rpx solid #DCECE7;
   font-size: 24rpx;
   color: #334155;
   line-height: 1.6;
   word-break: break-all;
+}
+
+.detail-desc-empty {
+  color: #94A3B8;
+}
+
+.detail-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+
+.detail-section-label-inline {
+  margin-bottom: 0;
+}
+
+.detail-save-note-btn {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  font-weight: 500;
+  color: #64748B;
+  background-color: #EEF5F3;
+  border: 1rpx solid #DCEAE6;
+}
+
+.detail-save-note-active {
+  background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%);
+  border-color: #0D9488;
+  color: #FFFFFF;
+}
+
+.detail-note-textarea {
+  width: 100%;
+  height: 120rpx;
+  padding: 14rpx 16rpx;
+  box-sizing: border-box;
+  border-radius: 14rpx;
+  background-color: #FFFFFF;
+  border: 1rpx solid #CBEAE3;
+  font-size: 24rpx;
+  color: #1F2D3D;
+  line-height: 1.55;
 }
 
 .detail-actions {

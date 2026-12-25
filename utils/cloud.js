@@ -12,7 +12,9 @@ const COLLECTIONS = {
   CALENDAR_PLANS: 'pyzs_calendar_plans',
   FOLLOWS: 'pyzs_follows',
   SAVED_ROUTES: 'pyzs_saved_routes',
-  STICKERS: 'pyzs_stickers'
+  STICKERS: 'pyzs_stickers',
+  GYM_ROUTES: 'pyzs_gym_routes',
+  GYM_ADMINS: 'pyzs_gym_admins'
 };
 
 let initialized = false;

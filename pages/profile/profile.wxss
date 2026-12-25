@@ -466,3 +466,244 @@
   width: auto;
   min-width: 0;
 }
+
+/* 岩馆管理员申请 & 审核样式 */
+.setting-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.admin-pending-badge {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #FFFFFF;
+  background-color: #EF4444;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+
+.setting-action-teal {
+  background-color: #E6F8F4;
+  border: 1rpx solid #B8E6DC;
+  color: #0F766E;
+}
+
+.setting-action-amber {
+  background-color: #FEF3C7;
+  border: 1rpx solid #FCD34D;
+  color: #B45309;
+}
+
+.admin-modal-box {
+  width: 100%;
+  max-height: 84vh;
+  background-color: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 24rpx 24rpx 22rpx;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 16rpx 40rpx rgba(13, 148, 136, 0.18);
+}
+
+.admin-modal-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 58vh;
+  margin-bottom: 16rpx;
+}
+
+.apply-lbl {
+  font-size: 24rpx;
+  font-weight: 500;
+  color: #475569;
+  margin-bottom: 10rpx;
+}
+
+.apply-gym-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+
+.apply-gym-chip {
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background-color: #F4F9F8;
+  border: 1rpx solid #DCEAE6;
+  font-size: 23rpx;
+  color: #475569;
+}
+
+.apply-gym-chip-active {
+  background-color: #E6F8F4;
+  border-color: #0D9488;
+  color: #0F766E;
+  font-weight: 500;
+}
+
+.apply-textarea {
+  width: 100%;
+  height: 140rpx;
+  padding: 14rpx 18rpx;
+  box-sizing: border-box;
+  border-radius: 14rpx;
+  background-color: #F4F9F8;
+  border: 1rpx solid #DCEAE6;
+  font-size: 25rpx;
+  color: #1F2D3D;
+  margin-bottom: 18rpx;
+}
+
+.my-apps-section {
+  margin-top: 8rpx;
+}
+
+.my-app-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background-color: #F8FBFA;
+  border: 1rpx solid #E6F0ED;
+  margin-bottom: 10rpx;
+}
+
+.my-app-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.my-app-gym {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #1F2D3D;
+}
+
+.my-app-reason {
+  font-size: 21rpx;
+  color: #64748B;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-status-pill {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  font-weight: 500;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.app-status-pending {
+  background-color: #FEF3C7;
+  color: #B45309;
+}
+
+.app-status-approved {
+  background-color: #D1FAE5;
+  color: #059669;
+}
+
+.app-status-rejected {
+  background-color: #FEE2E2;
+  color: #DC2626;
+}
+
+.review-empty {
+  padding: 48rpx 20rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #7A8B99;
+}
+
+.review-item {
+  padding: 16rpx;
+  border-radius: 16rpx;
+  background-color: #F8FBFA;
+  border: 1rpx solid #E2EFEA;
+  margin-bottom: 12rpx;
+}
+
+.review-item-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+
+.review-avatar {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 16rpx;
+  background-color: #EAF6F3;
+  flex-shrink: 0;
+}
+
+.review-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.review-head-line {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-bottom: 6rpx;
+}
+
+.review-name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1F2D3D;
+}
+
+.review-gym-tag {
+  font-size: 20rpx;
+  font-weight: 500;
+  color: #0F766E;
+  background-color: #E6F8F4;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+
+.review-reason {
+  font-size: 22rpx;
+  color: #475569;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12rpx;
+  margin-top: 14rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid #EBF2F0;
+}
+
+.rev-btn {
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+}
+
+.rev-btn-approve {
+  background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%);
+  color: #FFFFFF;
+}
+
+.rev-btn-reject {
+  background-color: #FEF2F2;
+  border: 1rpx solid #FECACA;
+  color: #DC2626;
+}

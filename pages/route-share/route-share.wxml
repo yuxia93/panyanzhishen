@@ -11,6 +11,7 @@
       <view class="hero-top">
         <view class="hero-badge-row">
           <view class="hero-badge">线路星球</view>
+          <text wx:if="{{route.isGymCertified}}" class="cert-badge">✦ 岩馆认证</text>
           <text class="type-pill {{route.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{route.routeTypeLabel}}</text>
         </view>
         <text wx:if="{{route.date}}" class="hero-date">{{route.date}}</text>
@@ -38,9 +39,9 @@
         />
       </view>
 
-      <view wx:if="{{route.notes}}" class="hero-notes">
-        <view class="hero-notes-lbl">攀爬笔记</view>
-        <view class="hero-notes-txt">{{route.notes}}</view>
+      <view wx:if="{{route.routeDesc}}" class="hero-notes">
+        <view class="hero-notes-lbl">线路说明 / Beta</view>
+        <view class="hero-notes-txt">{{route.routeDesc}}</view>
       </view>
 
       <view class="hero-author">

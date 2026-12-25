@@ -96,10 +96,12 @@ function buildSphereNodes(routes) {
     const shortGym = rawGym.length > 5 ? `${rawGym.slice(0, 5)}…` : rawGym;
     const gradePart = route.grade || route.colorName || '线路';
     const isLead = route.routeType === 'lead';
+    const isCertified = Boolean(route.isGymCertified);
     return {
       id: route.id,
       route,
       isLead,
+      isCertified,
       typeLabel: isLead ? '难度' : '抱石',
       bx,
       by,
@@ -135,8 +137,20 @@ function createDefaultAddForm() {
     colorHex: defaultColor.hex,
     colorBorder: defaultColor.border,
     images: [],
-    notes: ''
+    routeDesc: ''
   };
+}
+
+function detectDesktopPreview() {
+  try {
+    const info = typeof wx.getDeviceInfo === 'function'
+      ? wx.getDeviceInfo()
+      : wx.getSystemInfoSync();
+    const p = String((info && info.platform) || '').toLowerCase();
+    return p === 'devtools' || p === 'windows' || p === 'mac';
+  } catch (e) {
+    return false;
+  }
 }
 
 function enrichRouteItem(rt) {
@@ -181,8 +195,11 @@ Page({
     boulderRules: routePoints.BOULDER_POINT_RULES,
     leadRules: routePoints.LEAD_POINT_RULES,
 
-    // 悬浮详情
+    // 悬浮详情与可编辑攀爬笔记
     selectedRoute: null,
+    detailNotesDraft: '',
+    detailNotesDirty: false,
+    savingDetailNotes: false,
 
     // 新增线路表单
     showAddModal: false,
@@ -243,8 +260,11 @@ Page({
   _pendingDroppedSticker: null,
   _newlyPlacedStickerId: '',
   _newlyPlacedTimer: null,
+  _isDesktopPreview: false,
+  _needReloadOnShow: false,
 
   onLoad() {
+    this._isDesktopPreview = detectDesktopPreview();
     this._wireframeRings = buildWireframeRings();
     this._rotMat = [1, 0, 0, 0, 1, 0, 0, 0, 1];
     this.loadRoutes();
@@ -255,6 +275,11 @@ Page({
   },
 
   onShow() {
+    if (this._needReloadOnShow) {
+      this._needReloadOnShow = false;
+      this.loadRoutes();
+      return;
+    }
     this.syncSphereLoop();
   },
 
@@ -281,12 +306,15 @@ Page({
   },
 
   syncSphereLoop() {
+    // 电脑端（开发者工具 / PC 微信）Canvas 为原生顶层窗口，无视 z-index，因此任何弹窗（含悬浮详情卡）打开时均需暂停并退让；
+    // 手机端（iOS / Android）支持同层渲染，打开线路详情悬浮卡时背景星球保持丝滑旋转
     const blocked = Boolean(
       this.data.showCollectionModal ||
       this.data.showAddModal ||
       this.data.showRankUpModal ||
       this.data.showStickerBoardModal ||
-      this.data.showStickerDropModal
+      this.data.showStickerDropModal ||
+      (this._isDesktopPreview && this.data.selectedRoute)
     );
     if (blocked) {
       this.stopLoop();
@@ -630,9 +658,10 @@ Page({
       ctx.globalAlpha = alpha;
       ctx.font = `500 ${fontSize.toFixed(1)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
 
+      const certPrefix = node.isCertified ? '✦ ' : '';
       const labelText = isDense
-        ? `${node.gradePart} · ${node.shortGym}`
-        : `${node.typeLabel} ${node.gradePart} · ${node.shortGym}`;
+        ? `${certPrefix}${node.gradePart} · ${node.shortGym}`
+        : `${certPrefix}${node.typeLabel} ${node.gradePart} · ${node.shortGym}`;
       const textWidth = ctx.measureText(labelText).width;
       const pillW = padX * 2 + dotR * 2 + gap + textWidth;
       const pillH = Math.max(dotR * 2 + padY * 1.4, fontSize + padY * 2);
@@ -640,21 +669,25 @@ Page({
       const y0 = py - pillH / 2;
 
       if (z > 0.1) {
-        ctx.shadowColor = node.isLead ? 'rgba(2, 132, 199, 0.16)' : 'rgba(13, 148, 136, 0.16)';
+        ctx.shadowColor = node.isCertified
+          ? 'rgba(217, 119, 6, 0.2)'
+          : (node.isLead ? 'rgba(2, 132, 199, 0.16)' : 'rgba(13, 148, 136, 0.16)');
         ctx.shadowBlur = 10 * scale;
         ctx.shadowOffsetY = 3 * scale;
       }
 
       drawRoundedRect(ctx, x0, y0, pillW, pillH, pillH / 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.fillStyle = node.isCertified ? 'rgba(255, 251, 235, 0.96)' : 'rgba(255, 255, 255, 0.94)';
       ctx.fill();
 
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
 
-      ctx.lineWidth = Math.max(1, 1.2 * scale);
-      if (node.isLead) {
+      ctx.lineWidth = Math.max(1, (node.isCertified ? 1.5 : 1.2) * scale);
+      if (node.isCertified) {
+        ctx.strokeStyle = z > 0.2 ? 'rgba(217, 119, 6, 0.65)' : 'rgba(252, 211, 77, 0.8)';
+      } else if (node.isLead) {
         ctx.strokeStyle = z > 0.2 ? 'rgba(2, 132, 199, 0.42)' : 'rgba(186, 224, 253, 0.78)';
       } else {
         ctx.strokeStyle = z > 0.2 ? 'rgba(20, 184, 166, 0.38)' : 'rgba(203, 224, 219, 0.72)';
@@ -763,7 +796,13 @@ Page({
 
     if (bestNode) {
       this._selectedId = bestNode.id;
-      this.setData({ selectedRoute: bestNode.route });
+      this.setData({
+        selectedRoute: bestNode.route,
+        detailNotesDraft: bestNode.route.notes || '',
+        detailNotesDirty: false,
+        savingDetailNotes: false
+      });
+      this.syncSphereLoop();
     } else if (this._selectedId) {
       this.closeDetail();
     }
@@ -771,7 +810,54 @@ Page({
 
   closeDetail() {
     this._selectedId = '';
-    this.setData({ selectedRoute: null });
+    this.setData({
+      selectedRoute: null,
+      detailNotesDraft: '',
+      detailNotesDirty: false,
+      savingDetailNotes: false
+    });
+    this.syncSphereLoop();
+  },
+
+  onDetailNotesInput(e) {
+    const val = e.detail.value || '';
+    const orig = (this.data.selectedRoute && this.data.selectedRoute.notes) || '';
+    this.setData({
+      detailNotesDraft: val,
+      detailNotesDirty: val.trim() !== orig.trim()
+    });
+  },
+
+  async saveDetailNotes() {
+    const rt = this.data.selectedRoute;
+    if (!rt || !rt.id || this.data.savingDetailNotes) return;
+
+    this.setData({ savingDetailNotes: true });
+    wx.showLoading({ title: '保存笔记中...', mask: true });
+    let ok = false;
+    let errText = '保存失败，请重试';
+    try {
+      const res = await social.updateSavedRouteNotes(rt.id, this.data.detailNotesDraft);
+      const updated = enrichRouteItem(res.route || { ...rt, notes: this.data.detailNotesDraft.trim() });
+      const nextAll = this.data.routes.map((item) => (item.id === rt.id ? updated : item));
+      this.applyRouteLists(nextAll);
+      this.setData({
+        selectedRoute: updated,
+        detailNotesDraft: updated.notes || '',
+        detailNotesDirty: false
+      });
+      ok = true;
+    } catch (err) {
+      console.error('[route-sphere] updateSavedRouteNotes failed:', err);
+      if (err && err.message) errText = err.message;
+    } finally {
+      this.setData({ savingDetailNotes: false });
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: ok ? '笔记已保存' : errText,
+      icon: ok ? 'success' : 'none'
+    });
   },
 
   // ================= 炫酷段位晋升动画弹窗 =================
@@ -879,8 +965,9 @@ Page({
       };
       const nextAll = this.data.routes.map((item) => (item.id === rt.id ? updated : item));
       this._selectedId = '';
-      this.setData({ selectedRoute: null });
+      this.setData({ selectedRoute: null, detailNotesDraft: '', detailNotesDirty: false });
       const newStats = this.applyRouteLists(nextAll);
+      this.syncSphereLoop();
       if (targetCompleted && newStats && newStats.rank > prevRank) {
         promotedTo = newStats.rank;
       }
@@ -935,7 +1022,8 @@ Page({
           const nextAll = this.data.routes.filter((r) => r.id !== id);
           if (closeAfter || this._selectedId === id) {
             this._selectedId = '';
-            this.setData({ selectedRoute: null });
+            this.setData({ selectedRoute: null, detailNotesDraft: '', detailNotesDirty: false });
+            this.syncSphereLoop();
           }
           this.applyRouteLists(nextAll);
           ok = true;
@@ -1033,8 +1121,8 @@ Page({
     });
   },
 
-  onAddNotesInput(e) {
-    this.setData({ 'addForm.notes': e.detail.value });
+  onAddRouteDescInput(e) {
+    this.setData({ 'addForm.routeDesc': e.detail.value });
   },
 
   chooseAddImages() {
@@ -1121,7 +1209,8 @@ Page({
         colorHex: form.colorHex,
         colorBorder: form.colorBorder,
         images: form.images,
-        notes: form.notes,
+        routeDesc: form.routeDesc,
+        notes: '',
         date: storage.formatDate(),
         completed: false
       });
@@ -1158,6 +1247,13 @@ Page({
       bookTab: 'routes'
     });
     this.syncSphereLoop();
+  },
+
+  openGymRoutes() {
+    this._needReloadOnShow = true;
+    wx.navigateTo({
+      url: '/pages/gym-routes/gym-routes'
+    });
   },
 
   openBookStats() {
@@ -1229,7 +1325,10 @@ Page({
     if (!rt) return;
     this.setData({
       showCollectionModal: false,
-      selectedRoute: rt
+      selectedRoute: rt,
+      detailNotesDraft: rt.notes || '',
+      detailNotesDirty: false,
+      savingDetailNotes: false
     });
     this.syncSphereLoop();
   },

@@ -130,6 +130,36 @@
 
     <view class="setting-divider"></view>
 
+    <!-- 申请成为岩馆管理员 -->
+    <view class="setting-row">
+      <view class="setting-info">
+        <view class="setting-title">岩馆管理员</view>
+        <view class="setting-sub">{{gymAdminSummary}}</view>
+      </view>
+      <view class="setting-action-btn setting-action-teal" bindtap="openGymApplyModal">
+        {{approvedGyms.length > 0 ? '查看 / 申请' : '申请认证'}}
+      </view>
+    </view>
+
+    <!-- 仅开发超级管理员可见：岩馆管理员后台审核入口 -->
+    <block wx:if="{{isSuperAdmin}}">
+      <view class="setting-divider"></view>
+      <view class="setting-row">
+        <view class="setting-info">
+          <view class="setting-title-row">
+            <text class="setting-title">岩馆管理员审核</text>
+            <text wx:if="{{pendingAdminCount > 0}}" class="admin-pending-badge">{{pendingAdminCount}} 待审</text>
+          </view>
+          <view class="setting-sub">开发管理员专属：审核各岩馆管理员申请</view>
+        </view>
+        <view class="setting-action-btn setting-action-amber" bindtap="openAdminReviewModal">
+          进入审核
+        </view>
+      </view>
+    </block>
+
+    <view class="setting-divider"></view>
+
     <view class="followers-section">
       <view class="setting-row">
         <view class="setting-info">
@@ -198,6 +228,109 @@
         <button class="btn-secondary card-btn-sm" bindtap="previewCardFull">查看大图</button>
         <button class="btn-primary card-btn-lg" bindtap="saveCardToAlbum">保存到相册</button>
       </view>
+    </view>
+  </view>
+
+  <!-- 申请成为岩馆管理员弹窗 -->
+  <view wx:if="{{showGymApplyModal}}" class="card-modal-mask" bindtap="closeGymApplyModal">
+    <view class="admin-modal-box" catchtap="noop">
+      <view class="card-modal-head">
+        <view class="card-modal-title">申请岩馆管理员</view>
+        <view class="modal-close-btn" bindtap="closeGymApplyModal">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
+
+      <scroll-view scroll-y="true" class="admin-modal-scroll">
+        <view class="apply-lbl">选择申请管理的岩馆</view>
+        <view class="apply-gym-grid">
+          <view
+            wx:for="{{presetGyms}}"
+            wx:key="*this"
+            class="apply-gym-chip {{applyGym === item ? 'apply-gym-chip-active' : ''}}"
+            data-gym="{{item}}"
+            bindtap="pickApplyGym"
+          >{{item}}</view>
+        </view>
+
+        <view class="apply-lbl">申请说明 / 身份核验</view>
+        <textarea
+          class="apply-textarea"
+          value="{{applyReason}}"
+          bindinput="onApplyReasonInput"
+          placeholder="请填写你在该岩馆的身份（如定线员/店长）及微信号等核验信息..."
+          maxlength="160"
+        />
+
+        <view wx:if="{{myGymApplications.length > 0}}" class="my-apps-section">
+          <view class="apply-lbl">我的申请记录</view>
+          <view wx:for="{{myGymApplications}}" wx:key="id" class="my-app-row">
+            <view class="my-app-left">
+              <text class="my-app-gym">{{item.gym}}</text>
+              <text class="my-app-reason">{{item.reason}}</text>
+            </view>
+            <text class="app-status-pill app-status-{{item.status}}">
+              {{item.status === 'approved' ? '已通过' : (item.status === 'rejected' ? '已驳回' : '待审核')}}
+            </text>
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="card-modal-actions">
+        <button class="btn-secondary card-btn-sm" bindtap="closeGymApplyModal">取消</button>
+        <button class="btn-primary card-btn-lg" bindtap="submitGymAdminApply" disabled="{{submittingGymApply}}">
+          {{submittingGymApply ? '提交中...' : '提交审核'}}
+        </button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 开发超级管理员：岩馆管理员审核弹窗 -->
+  <view wx:if="{{showAdminReviewModal}}" class="card-modal-mask" bindtap="closeAdminReviewModal">
+    <view class="admin-modal-box" catchtap="noop">
+      <view class="card-modal-head">
+        <view class="card-modal-title">岩馆管理员审核</view>
+        <view class="modal-close-btn" bindtap="closeAdminReviewModal">
+          <text class="modal-close-x">×</text>
+          <text>关闭</text>
+        </view>
+      </view>
+
+      <scroll-view scroll-y="true" class="admin-modal-scroll">
+        <view wx:if="{{reviewLoading}}" class="review-empty">正在加载申请列表...</view>
+        <view wx:elif="{{reviewApplications.length === 0}}" class="review-empty">暂无岩馆管理员申请</view>
+        <view wx:else class="review-list">
+          <view wx:for="{{reviewApplications}}" wx:key="id" class="review-item">
+            <view class="review-item-top">
+              <image class="review-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+              <view class="review-meta">
+                <view class="review-head-line">
+                  <text class="review-name">{{item.nickname}}</text>
+                  <text class="review-gym-tag">{{item.gym}}</text>
+                </view>
+                <view class="review-reason">{{item.reason || '未填写申请说明'}}</view>
+              </view>
+              <text class="app-status-pill app-status-{{item.status}}">
+                {{item.status === 'approved' ? '已通过' : (item.status === 'rejected' ? '已驳回' : '待审核')}}
+              </text>
+            </view>
+
+            <view class="review-actions">
+              <block wx:if="{{item.status === 'pending'}}">
+                <view class="rev-btn rev-btn-reject" data-id="{{item.id}}" data-decision="rejected" bindtap="handleReviewDecision">拒绝</view>
+                <view class="rev-btn rev-btn-approve" data-id="{{item.id}}" data-decision="approved" bindtap="handleReviewDecision">通过认证</view>
+              </block>
+              <block wx:elif="{{item.status === 'approved'}}">
+                <view class="rev-btn rev-btn-reject" data-id="{{item.id}}" data-decision="rejected" bindtap="handleReviewDecision">撤销权限</view>
+              </block>
+              <block wx:else>
+                <view class="rev-btn rev-btn-approve" data-id="{{item.id}}" data-decision="approved" bindtap="handleReviewDecision">重新通过</view>
+              </block>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
     </view>
   </view>
 </view>

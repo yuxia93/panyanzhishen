@@ -36,7 +36,7 @@ Page({
               colorHex: parsed.colorHex || '#14B8A6',
               colorBorder: parsed.colorBorder || '#0D9488',
               images: Array.isArray(parsed.images) ? parsed.images : [],
-              notes: parsed.notes || '',
+              routeDesc: typeof parsed.routeDesc === 'string' ? parsed.routeDesc : (parsed.notes || ''),
               date: parsed.date || '',
               creatorNickname,
               creatorAvatar
@@ -64,6 +64,7 @@ Page({
         const routeType = rt.routeType === 'lead' ? 'lead' : 'boulder';
         rt.routeType = routeType;
         rt.routeTypeLabel = rt.routeTypeLabel || (routeType === 'lead' ? '难度' : '抱石');
+        rt.routeDesc = typeof rt.routeDesc === 'string' ? rt.routeDesc : (rt.notes || '');
         rt.creatorNickname = rt.creatorNickname || rt.authorNickname || '攀岩岩友';
         rt.creatorAvatar = rt.creatorAvatar || rt.authorAvatar || '/images/default-avatar.png';
       }
@@ -110,7 +111,8 @@ Page({
         colorHex: rt.colorHex,
         colorBorder: rt.colorBorder,
         images: rt.images || [],
-        notes: rt.notes || '',
+        routeDesc: rt.routeDesc || '',
+        notes: '',
         date: rt.date || '',
         completed: false,
         fromSharedRouteId: rt.id || '',
@@ -163,7 +165,7 @@ Page({
         colorHex: rt.colorHex,
         colorBorder: rt.colorBorder,
         images: (rt.images || []).slice(0, 6),
-        notes: (rt.notes || '').slice(0, 200),
+        routeDesc: (rt.routeDesc || '').slice(0, 200),
         date: rt.date || '',
         creatorNickname: rt.creatorNickname || '攀岩岩友',
         creatorAvatar: rt.creatorAvatar || '/images/default-avatar.png'

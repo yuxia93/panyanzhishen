@@ -20,12 +20,28 @@ Page({
     followersLoading: false,
     removingFollowerId: '',
     cardCanvasH: 1060,
-    cardPreviewUrl: ''
+    cardPreviewUrl: '',
+
+    // 岩馆管理员申请 & 开发超管审核
+    presetGyms: storage.PRESET_GYMS,
+    isSuperAdmin: false,
+    approvedGyms: [],
+    myGymApplications: [],
+    pendingAdminCount: 0,
+    gymAdminSummary: '申请成为岩馆管理员，发布岩馆官方认证线路',
+    showGymApplyModal: false,
+    applyGym: storage.PRESET_GYMS[0],
+    applyReason: '',
+    submittingGymApply: false,
+    showAdminReviewModal: false,
+    reviewLoading: false,
+    reviewApplications: []
   },
 
   onShow() {
     this.loadProfile();
     this.loadFollowers(!this.data.followersLoaded);
+    this.loadGymAdminStatus();
     storage.syncAllFromCloud().then(() => {
       this.loadProfile();
       this.ensureClimberId();
@@ -256,5 +272,136 @@ Page({
 
   closeCardModal() {
     this.setData({ cardPreviewUrl: '' });
+  },
+
+  // ================= 岩馆管理员申请 & 开发超级管理员审核 =================
+  async loadGymAdminStatus() {
+    try {
+      const res = await social.getGymAdminStatus();
+      const isSuperAdmin = Boolean(res && res.isSuperAdmin);
+      const approvedGyms = (res && res.approvedGyms) || [];
+      const myGymApplications = (res && res.myApplications) || [];
+      const pendingMine = myGymApplications.filter((a) => a.status === 'pending').length;
+
+      let gymAdminSummary = '申请成为岩馆管理员，发布岩馆官方认证线路';
+      if (approvedGyms.length > 0) {
+        gymAdminSummary = `已认证管理：${approvedGyms.join('、')}`;
+      } else if (pendingMine > 0) {
+        gymAdminSummary = `已有 ${pendingMine} 条岩馆管理员申请审核中`;
+      }
+
+      this.setData({
+        isSuperAdmin,
+        approvedGyms,
+        myGymApplications,
+        pendingAdminCount: Number((res && res.pendingCountForSuperAdmin) || 0),
+        gymAdminSummary
+      });
+    } catch (e) {
+      console.warn('[profile] loadGymAdminStatus failed:', e);
+    }
+  },
+
+  openGymApplyModal() {
+    this.setData({
+      showGymApplyModal: true,
+      applyGym: this.data.applyGym || storage.PRESET_GYMS[0],
+      applyReason: ''
+    });
+    this.loadGymAdminStatus();
+  },
+
+  closeGymApplyModal() {
+    this.setData({ showGymApplyModal: false });
+  },
+
+  pickApplyGym(e) {
+    const gym = e.currentTarget.dataset.gym;
+    if (gym) this.setData({ applyGym: gym });
+  },
+
+  onApplyReasonInput(e) {
+    this.setData({ applyReason: e.detail.value });
+  },
+
+  async submitGymAdminApply() {
+    if (this.data.submittingGymApply) return;
+    const reason = String(this.data.applyReason || '').trim();
+    if (!reason) {
+      wx.showToast({ title: '请填写申请说明', icon: 'none' });
+      return;
+    }
+
+    this.setData({ submittingGymApply: true });
+    wx.showLoading({ title: '提交申请中...', mask: true });
+    let ok = false;
+    let errText = '提交失败，请重试';
+    try {
+      await social.applyGymAdmin(this.data.applyGym, reason);
+      this.setData({ applyReason: '' });
+      await this.loadGymAdminStatus();
+      ok = true;
+    } catch (err) {
+      console.error('[profile] applyGymAdmin failed:', err);
+      if (err && err.message) errText = err.message;
+    } finally {
+      this.setData({ submittingGymApply: false });
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: ok ? '已提交审核' : errText,
+      icon: ok ? 'success' : 'none',
+      duration: ok ? 1600 : 2400
+    });
+  },
+
+  async openAdminReviewModal() {
+    if (!this.data.isSuperAdmin) return;
+    this.setData({
+      showAdminReviewModal: true,
+      reviewLoading: true
+    });
+    try {
+      const res = await social.listGymAdminApplications();
+      this.setData({
+        reviewApplications: (res && res.applications) || [],
+        reviewLoading: false
+      });
+    } catch (err) {
+      console.error('[profile] listGymAdminApplications failed:', err);
+      this.setData({ reviewLoading: false });
+      wx.showToast({ title: (err && err.message) || '加载失败', icon: 'none' });
+    }
+  },
+
+  closeAdminReviewModal() {
+    this.setData({ showAdminReviewModal: false });
+  },
+
+  async handleReviewDecision(e) {
+    const id = e.currentTarget.dataset.id;
+    const decision = e.currentTarget.dataset.decision;
+    if (!id || !decision) return;
+    wx.showLoading({ title: '处理中...', mask: true });
+    let ok = false;
+    let errText = '操作失败，请重试';
+    try {
+      await social.reviewGymAdminApplication(id, decision);
+      const next = (this.data.reviewApplications || []).map((item) => (
+        item.id === id ? { ...item, status: decision } : item
+      ));
+      this.setData({ reviewApplications: next });
+      await this.loadGymAdminStatus();
+      ok = true;
+    } catch (err) {
+      console.error('[profile] reviewGymAdminApplication failed:', err);
+      if (err && err.message) errText = err.message;
+    } finally {
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: ok ? (decision === 'approved' ? '已通过认证' : '已更新状态') : errText,
+      icon: ok ? 'success' : 'none'
+    });
   }
 });

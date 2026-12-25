@@ -12,12 +12,28 @@ const COLLECTIONS = [
   'pyzs_follows',
   'pyzs_saved_routes',
   'pyzs_stickers',
+  'pyzs_gym_routes',
+  'pyzs_gym_admins',
   'pyzs_friends',
   'pyzs_messages'
 ];
 
 const MAX_FOLLOWING = 10;
 const MAX_SAVED_ROUTES = 100;
+const PRESET_GYMS = ['岩舞者', '菁英', 'MCC', '猫王', '在野', '岩趣'];
+// 开发超级管理员 openid 白名单（可直接填入下方数组，或在云开发控制台配置环境变量 SUPER_ADMIN_OPENIDS，多个用英文逗号分隔）
+const SUPER_ADMIN_OPENIDS = ['ohT9uxv0jKIN0nzTVKqqRfMj2Hd4'];
+
+function getSuperAdminSet() {
+  const envRaw = String(process.env.SUPER_ADMIN_OPENIDS || '');
+  const fromEnv = envRaw.split(',').map((s) => s.trim()).filter(Boolean);
+  return new Set([...SUPER_ADMIN_OPENIDS, ...fromEnv]);
+}
+
+function isSuperAdmin(openid) {
+  if (!openid) return false;
+  return getSuperAdminSet().has(String(openid).trim());
+}
 const STICKER_PAGE_CAPACITY = 20;
 const STICKER_KEYS = [
   '01_hold', '02_chalkbag', '03_shoe', '04_carabiner', '05_quickdraw',
@@ -954,6 +970,10 @@ function normalizeSavedRouteDoc(doc) {
   const creatorNickname = doc.creatorNickname || doc.authorNickname || '攀岩岩友';
   const creatorAvatar = doc.creatorAvatar || doc.authorAvatar || '/images/default-avatar.png';
   const creatorOpenid = doc.creatorOpenid || doc.authorOpenid || doc._openid || '';
+  // 兼容旧数据：早期把创建时的线路说明存在了 notes 字段中
+  const hasExplicitDesc = typeof doc.routeDesc === 'string';
+  const routeDesc = hasExplicitDesc ? doc.routeDesc : (doc.notes || '');
+  const notes = hasExplicitDesc ? (doc.notes || '') : '';
   return {
     id: doc._id,
     routeUid: doc.routeUid || doc._id,
@@ -972,7 +992,9 @@ function normalizeSavedRouteDoc(doc) {
     colorBorder: doc.colorBorder || '#0D9488',
     status: doc.status || '',
     images: Array.isArray(doc.images) ? doc.images.slice(0, 6) : [],
-    notes: doc.notes || '',
+    routeDesc,
+    notes,
+    isGymCertified: Boolean(doc.isGymCertified),
     date: doc.date || '',
     completed: Boolean(doc.completed),
     completedAt: doc.completedAt || 0,
@@ -988,7 +1010,18 @@ async function saveRouteCard(myOpenid, rawRoute = {}) {
   const colorHex = String(rawRoute.colorHex || '#14B8A6').trim();
   const colorBorder = String(rawRoute.colorBorder || '#0D9488').trim();
   const status = String(rawRoute.status || '').trim();
-  const notes = String(rawRoute.notes || '').trim().slice(0, 240);
+  const fromSharedRouteId = String(rawRoute.fromSharedRouteId || '').trim();
+  const isJoiningShared = Boolean(fromSharedRouteId || rawRoute.preserveCreator);
+  // 创建人填写的只读「线路说明/Beta」
+  let routeDesc = String(
+    typeof rawRoute.routeDesc === 'string'
+      ? rawRoute.routeDesc
+      : (rawRoute.notes || '')
+  ).trim().slice(0, 240);
+  // 当前拥有者自己的可编辑攀爬笔记（新建/通过分享加入时默认留空）
+  const notes = isJoiningShared
+    ? ''
+    : (typeof rawRoute.routeDesc === 'string' ? String(rawRoute.notes || '').trim().slice(0, 240) : '');
   const date = String(rawRoute.date || getBeijingTodayStr()).trim();
   const completed = Boolean(rawRoute.completed);
   const images = Array.isArray(rawRoute.images)
@@ -999,7 +1032,7 @@ async function saveRouteCard(myOpenid, rawRoute = {}) {
     return { code: 400, message: '缺少线路颜色或难度信息' };
   }
 
-  const sec = await checkTextSecurity(myOpenid, `${gym} ${notes}`, 4);
+  const sec = await checkTextSecurity(myOpenid, `${gym} ${routeDesc} ${notes}`, 4);
   if (!sec.pass) {
     return { code: 422, message: sec.message };
   }
@@ -1012,14 +1045,14 @@ async function saveRouteCard(myOpenid, rawRoute = {}) {
     return { code: 400, message: `最多只能保存 ${MAX_SAVED_ROUTES} 条线路，请先删除旧线路` };
   }
 
-  // 若通过分享链接加入，优先从源线路保留原始创建人信息与全局唯一 routeUid；否则新生成唯一 routeUid 并以当前用户为创建人
+  // 若通过分享链接加入，优先从源线路保留原始创建人信息、只读线路说明与全局唯一 routeUid
   const myProfile = await getRawProfileDoc(db, myOpenid);
   let creatorOpenid = myOpenid;
   let creatorNickname = (myProfile && myProfile.nickname) || '攀岩岩友';
   let creatorAvatar = (myProfile && myProfile.avatarUrl) || '/images/default-avatar.png';
   let routeUid = '';
+  let isGymCertified = false;
 
-  const fromSharedRouteId = String(rawRoute.fromSharedRouteId || '').trim();
   if (fromSharedRouteId) {
     try {
       const originRes = await db.collection('pyzs_saved_routes').doc(fromSharedRouteId).get();
@@ -1029,6 +1062,8 @@ async function saveRouteCard(myOpenid, rawRoute = {}) {
         creatorOpenid = originDoc.creatorOpenid || originDoc.authorOpenid || originDoc._openid || creatorOpenid;
         creatorNickname = originDoc.creatorNickname || originDoc.authorNickname || creatorNickname;
         creatorAvatar = originDoc.creatorAvatar || originDoc.authorAvatar || creatorAvatar;
+        routeDesc = typeof originDoc.routeDesc === 'string' ? originDoc.routeDesc : (originDoc.notes || routeDesc);
+        isGymCertified = Boolean(originDoc.isGymCertified);
       }
     } catch (e) {
       if (rawRoute.routeUid) {
@@ -1078,7 +1113,9 @@ async function saveRouteCard(myOpenid, rawRoute = {}) {
     colorBorder,
     status,
     images,
+    routeDesc,
     notes,
+    isGymCertified,
     date,
     completed,
     completedAt: completed ? now : 0,
@@ -1153,6 +1190,50 @@ async function updateSavedRouteStatus(myOpenid, routeId, completed) {
     }),
     droppedSticker,
     stickerBoard
+  };
+}
+
+async function updateSavedRouteNotes(myOpenid, routeId, rawNotes) {
+  const id = String(routeId || '').trim();
+  if (!id) return { code: 400, message: '缺少线路 ID' };
+
+  const notes = String(rawNotes || '').trim().slice(0, 240);
+  const sec = await checkTextSecurity(myOpenid, notes, 4);
+  if (!sec.pass) {
+    return { code: 422, message: sec.message };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_saved_routes').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '线路不存在' };
+  }
+
+  if (!doc || doc._openid !== myOpenid) {
+    return { code: 403, message: '无权修改该线路笔记' };
+  }
+
+  // 保护旧记录的只读线路说明不被个人笔记覆盖
+  const preservedRouteDesc = typeof doc.routeDesc === 'string' ? doc.routeDesc : (doc.notes || '');
+  await db.collection('pyzs_saved_routes').doc(id).update({
+    data: {
+      routeDesc: preservedRouteDesc,
+      notes
+    }
+  });
+
+  return {
+    code: 0,
+    route: normalizeSavedRouteDoc({
+      ...doc,
+      routeDesc: preservedRouteDesc,
+      notes
+    })
   };
 }
 
@@ -1332,6 +1413,403 @@ async function placeSticker(myOpenid, stickerKey, pageIndex) {
   };
 }
 
+// ================= 岩馆认证线路库 & 岩馆管理员申请 / 超管审核 =================
+function makeGymAdminDocId(openid, gym) {
+  return `${openid}__${gym}`;
+}
+
+async function getUserApprovedGyms(db, myOpenid) {
+  await ensureCollection(db, 'pyzs_gym_admins');
+  const docs = await fetchAllWhere(db, 'pyzs_gym_admins', { openid: myOpenid, status: 'approved' });
+  const set = new Set();
+  docs.forEach((d) => {
+    if (d && PRESET_GYMS.includes(d.gym)) set.add(d.gym);
+  });
+  return PRESET_GYMS.filter((g) => set.has(g));
+}
+
+function normalizeGymRouteDoc(doc, joinedUidSet = null) {
+  const routeType = doc.routeType === 'lead' ? 'lead' : 'boulder';
+  const uid = doc.routeUid || doc._id;
+  return {
+    id: doc._id,
+    routeUid: uid,
+    routeType,
+    routeTypeLabel: routeType === 'lead' ? '难度' : '抱石',
+    gym: doc.gym || '',
+    grade: doc.grade || '',
+    colorName: doc.colorName || '',
+    colorHex: doc.colorHex || '#14B8A6',
+    colorBorder: doc.colorBorder || '#0D9488',
+    images: Array.isArray(doc.images) ? doc.images.slice(0, 6) : [],
+    routeDesc: doc.routeDesc || '',
+    isGymCertified: true,
+    creatorOpenid: doc.creatorOpenid || doc._openid || '',
+    creatorNickname: doc.creatorNickname || '岩馆管理员',
+    creatorAvatar: doc.creatorAvatar || '/images/default-avatar.png',
+    date: doc.date || '',
+    createdAt: doc.createdAt || 0,
+    joined: Boolean(joinedUidSet && joinedUidSet.has(uid))
+  };
+}
+
+async function getGymAdminStatus(myOpenid) {
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_admins');
+  const superAdmin = isSuperAdmin(myOpenid);
+
+  const myDocs = await fetchAllWhere(db, 'pyzs_gym_admins', { openid: myOpenid }, 'updatedAt', 'desc');
+  const myApplications = myDocs
+    .filter((d) => d && PRESET_GYMS.includes(d.gym))
+    .map((d) => ({
+      id: d._id,
+      gym: d.gym,
+      reason: d.applyReason || '',
+      status: d.status || 'pending',
+      createdAt: d.createdAt || 0,
+      updatedAt: d.updatedAt || 0
+    }));
+
+  const approvedGyms = PRESET_GYMS.filter((g) => myApplications.some((a) => a.gym === g && a.status === 'approved'));
+
+  let pendingCountForSuperAdmin = 0;
+  if (superAdmin) {
+    const pendingDocs = await fetchAllWhere(db, 'pyzs_gym_admins', { status: 'pending' });
+    pendingCountForSuperAdmin = pendingDocs.length;
+  }
+
+  return {
+    code: 0,
+    myOpenid,
+    isSuperAdmin: superAdmin,
+    approvedGyms,
+    myApplications,
+    pendingCountForSuperAdmin
+  };
+}
+
+async function applyGymAdmin(myOpenid, rawGym, rawReason) {
+  const gym = String(rawGym || '').trim();
+  const reason = String(rawReason || '').trim().slice(0, 160);
+
+  if (!PRESET_GYMS.includes(gym)) {
+    return { code: 400, message: '请选择有效的默认岩馆' };
+  }
+  if (!reason) {
+    return { code: 400, message: '请填写申请说明（如身份/联系方式）' };
+  }
+
+  const sec = await checkTextSecurity(myOpenid, reason, 2);
+  if (!sec.pass) {
+    return { code: 422, message: sec.message };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_admins');
+
+  const docId = makeGymAdminDocId(myOpenid, gym);
+  let existing = null;
+  try {
+    const res = await db.collection('pyzs_gym_admins').doc(docId).get();
+    existing = res && res.data;
+  } catch (e) {
+    existing = null;
+  }
+
+  if (existing && existing.status === 'approved') {
+    return { code: 400, message: `你已是「${gym}」的岩馆管理员` };
+  }
+
+  const myProfile = await getRawProfileDoc(db, myOpenid);
+  const now = Date.now();
+  const payload = {
+    _openid: myOpenid,
+    openid: myOpenid,
+    nickname: (myProfile && myProfile.nickname) || '攀岩岩友',
+    avatarUrl: (myProfile && myProfile.avatarUrl) || '/images/default-avatar.png',
+    gym,
+    applyReason: reason,
+    status: 'pending',
+    createdAt: (existing && existing.createdAt) || now,
+    updatedAt: now
+  };
+
+  await db.collection('pyzs_gym_admins').doc(docId).set({ data: payload });
+  return {
+    code: 0,
+    application: {
+      id: docId,
+      gym,
+      reason,
+      status: 'pending',
+      createdAt: payload.createdAt,
+      updatedAt: now
+    }
+  };
+}
+
+async function listGymAdminApplications(myOpenid) {
+  if (!isSuperAdmin(myOpenid)) {
+    return { code: 403, message: '仅开发管理员可查看审核列表' };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_admins');
+  const docs = await fetchAllWhere(db, 'pyzs_gym_admins', {}, 'updatedAt', 'desc');
+  const orderWeight = { pending: 0, approved: 1, rejected: 2 };
+  const applications = docs
+    .filter((d) => d && d.gym)
+    .sort((a, b) => {
+      const wa = orderWeight[a.status] !== undefined ? orderWeight[a.status] : 9;
+      const wb = orderWeight[b.status] !== undefined ? orderWeight[b.status] : 9;
+      if (wa !== wb) return wa - wb;
+      return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+    })
+    .map((d) => ({
+      id: d._id,
+      openid: d.openid || d._openid || '',
+      nickname: d.nickname || '攀岩岩友',
+      avatarUrl: d.avatarUrl || '/images/default-avatar.png',
+      gym: d.gym,
+      reason: d.applyReason || '',
+      status: d.status || 'pending',
+      createdAt: d.createdAt || 0,
+      updatedAt: d.updatedAt || 0
+    }));
+
+  return {
+    code: 0,
+    applications
+  };
+}
+
+async function reviewGymAdminApplication(myOpenid, appId, decision) {
+  if (!isSuperAdmin(myOpenid)) {
+    return { code: 403, message: '仅开发管理员可执行审核操作' };
+  }
+
+  const id = String(appId || '').trim();
+  if (!id) return { code: 400, message: '缺少申请 ID' };
+  const nextStatus = decision === 'approved' ? 'approved' : 'rejected';
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_admins');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_gym_admins').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '申请记录不存在' };
+  }
+  if (!doc) return { code: 404, message: '申请记录不存在' };
+
+  const now = Date.now();
+  await db.collection('pyzs_gym_admins').doc(id).update({
+    data: {
+      status: nextStatus,
+      reviewedBy: myOpenid,
+      reviewedAt: now,
+      updatedAt: now
+    }
+  });
+
+  return {
+    code: 0,
+    id,
+    status: nextStatus
+  };
+}
+
+async function listGymRoutes(myOpenid, rawGym) {
+  const gym = String(rawGym || '').trim();
+  if (gym && !PRESET_GYMS.includes(gym)) {
+    return { code: 400, message: '不支持的岩馆' };
+  }
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_routes');
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  const whereCond = gym ? { gym, active: true } : { active: true };
+  const [gymDocs, mySavedDocs, approvedGyms] = await Promise.all([
+    fetchAllWhere(db, 'pyzs_gym_routes', whereCond, 'createdAt', 'desc'),
+    fetchAllWhere(db, 'pyzs_saved_routes', { _openid: myOpenid }),
+    getUserApprovedGyms(db, myOpenid)
+  ]);
+
+  const joinedUidSet = new Set();
+  mySavedDocs.forEach((d) => {
+    if (d) joinedUidSet.add(d.routeUid || d._id);
+  });
+
+  return {
+    code: 0,
+    routes: gymDocs.map((d) => normalizeGymRouteDoc(d, joinedUidSet)),
+    approvedGyms,
+    isSuperAdmin: isSuperAdmin(myOpenid)
+  };
+}
+
+async function addGymRoute(myOpenid, rawRoute = {}) {
+  const gym = String(rawRoute.gym || '').trim();
+  if (!PRESET_GYMS.includes(gym)) {
+    return { code: 400, message: '仅支持默认岩馆发布认证线路' };
+  }
+
+  const db = cloud.database();
+  const approvedGyms = await getUserApprovedGyms(db, myOpenid);
+  if (!approvedGyms.includes(gym)) {
+    return { code: 403, message: `仅「${gym}」认证管理员可添加线路` };
+  }
+
+  const routeType = rawRoute.routeType === 'lead' ? 'lead' : 'boulder';
+  const grade = String(rawRoute.grade || '').trim();
+  const colorName = String(rawRoute.colorName || '').trim();
+  const colorHex = String(rawRoute.colorHex || '#14B8A6').trim();
+  const colorBorder = String(rawRoute.colorBorder || '#0D9488').trim();
+  const routeDesc = String(rawRoute.routeDesc || '').trim().slice(0, 240);
+  const date = String(rawRoute.date || getBeijingTodayStr()).trim();
+  const images = Array.isArray(rawRoute.images)
+    ? rawRoute.images.filter((u) => typeof u === 'string' && u.trim()).slice(0, 6)
+    : [];
+
+  if (!grade && !colorName) {
+    return { code: 400, message: '缺少线路颜色或难度信息' };
+  }
+
+  const sec = await checkTextSecurity(myOpenid, `${gym} ${routeDesc}`, 4);
+  if (!sec.pass) {
+    return { code: 422, message: sec.message };
+  }
+
+  await ensureCollection(db, 'pyzs_gym_routes');
+  const myProfile = await getRawProfileDoc(db, myOpenid);
+  const now = Date.now();
+  const payload = {
+    _openid: myOpenid,
+    routeUid: generateRouteUid(),
+    routeType,
+    gym,
+    grade,
+    colorName,
+    colorHex,
+    colorBorder,
+    images,
+    routeDesc,
+    isGymCertified: true,
+    active: true,
+    creatorOpenid: myOpenid,
+    creatorNickname: (myProfile && myProfile.nickname) || `${gym}管理员`,
+    creatorAvatar: (myProfile && myProfile.avatarUrl) || '/images/default-avatar.png',
+    date,
+    createdAt: now
+  };
+
+  const res = await db.collection('pyzs_gym_routes').add({ data: payload });
+  return {
+    code: 0,
+    route: normalizeGymRouteDoc({ _id: res._id, ...payload }, null)
+  };
+}
+
+async function removeGymRoute(myOpenid, gymRouteId) {
+  const id = String(gymRouteId || '').trim();
+  if (!id) return { code: 400, message: '缺少线路 ID' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_routes');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_gym_routes').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '线路不存在' };
+  }
+  if (!doc) return { code: 404, message: '线路不存在' };
+
+  const approvedGyms = await getUserApprovedGyms(db, myOpenid);
+  if (!approvedGyms.includes(doc.gym)) {
+    return { code: 403, message: '仅该岩馆认证管理员可下架线路' };
+  }
+
+  // 软下架：岩馆线库不再展示，已加入用户星球的个人记录与积分不受影响
+  await db.collection('pyzs_gym_routes').doc(id).update({
+    data: {
+      active: false,
+      removedBy: myOpenid,
+      removedAt: Date.now()
+    }
+  });
+  return { code: 0 };
+}
+
+async function joinGymRouteToSphere(myOpenid, gymRouteId) {
+  const id = String(gymRouteId || '').trim();
+  if (!id) return { code: 400, message: '缺少岩馆线路 ID' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_routes');
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  let origin = null;
+  try {
+    const res = await db.collection('pyzs_gym_routes').doc(id).get();
+    origin = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '该岩馆线路已不存在' };
+  }
+  if (!origin || origin.active === false) {
+    return { code: 404, message: '该岩馆线路已下架' };
+  }
+
+  const existing = await fetchAllWhere(db, 'pyzs_saved_routes', { _openid: myOpenid });
+  if (existing.length >= MAX_SAVED_ROUTES) {
+    return { code: 400, message: `最多只能保存 ${MAX_SAVED_ROUTES} 条线路，请先删除旧线路` };
+  }
+
+  const routeUid = origin.routeUid || origin._id;
+  if (existing.some((d) => (d.routeUid || d._id) === routeUid)) {
+    return { code: 400, message: '这条线路已经在你的线路星球中了' };
+  }
+
+  const now = Date.now();
+  const payload = {
+    _openid: myOpenid,
+    routeUid,
+    routeType: origin.routeType === 'lead' ? 'lead' : 'boulder',
+    creatorOpenid: origin.creatorOpenid || origin._openid || '',
+    creatorNickname: origin.creatorNickname || `${origin.gym}管理员`,
+    creatorAvatar: origin.creatorAvatar || '/images/default-avatar.png',
+    authorOpenid: origin.creatorOpenid || origin._openid || '',
+    authorNickname: origin.creatorNickname || `${origin.gym}管理员`,
+    authorAvatar: origin.creatorAvatar || '/images/default-avatar.png',
+    gym: origin.gym || '未命名岩馆',
+    grade: origin.grade || '',
+    colorName: origin.colorName || '',
+    colorHex: origin.colorHex || '#14B8A6',
+    colorBorder: origin.colorBorder || '#0D9488',
+    status: '',
+    images: Array.isArray(origin.images) ? origin.images.slice(0, 6) : [],
+    routeDesc: origin.routeDesc || '',
+    notes: '',
+    isGymCertified: true,
+    date: origin.date || getBeijingTodayStr(),
+    completed: false,
+    completedAt: 0,
+    createdAt: now
+  };
+
+  const res = await db.collection('pyzs_saved_routes').add({ data: payload });
+  return {
+    code: 0,
+    route: normalizeSavedRouteDoc({ _id: res._id, ...payload }),
+    count: existing.length + 1,
+    maxCount: MAX_SAVED_ROUTES
+  };
+}
+
 async function deleteSavedRoute(myOpenid, routeId) {
   const id = String(routeId || '').trim();
   if (!id) return { code: 400, message: '缺少线路 ID' };
@@ -1450,6 +1928,8 @@ exports.main = async (event = {}) => {
       return listMyRoutes(myOpenid);
     case 'updateSavedRouteStatus':
       return updateSavedRouteStatus(myOpenid, event.routeId, event.completed);
+    case 'updateSavedRouteNotes':
+      return updateSavedRouteNotes(myOpenid, event.routeId, event.notes);
     case 'deleteSavedRoute':
       return deleteSavedRoute(myOpenid, event.routeId);
     case 'getSharedRoute':
@@ -1459,6 +1939,23 @@ exports.main = async (event = {}) => {
       return getStickerBoard(myOpenid);
     case 'placeSticker':
       return placeSticker(myOpenid, event.stickerKey, event.page);
+    // 岩馆认证线路库 & 岩馆管理员申请 / 超管审核
+    case 'getGymAdminStatus':
+      return getGymAdminStatus(myOpenid);
+    case 'applyGymAdmin':
+      return applyGymAdmin(myOpenid, event.gym, event.reason);
+    case 'listGymAdminApplications':
+      return listGymAdminApplications(myOpenid);
+    case 'reviewGymAdminApplication':
+      return reviewGymAdminApplication(myOpenid, event.appId, event.decision);
+    case 'listGymRoutes':
+      return listGymRoutes(myOpenid, event.gym);
+    case 'addGymRoute':
+      return addGymRoute(myOpenid, event.route);
+    case 'removeGymRoute':
+      return removeGymRoute(myOpenid, event.gymRouteId);
+    case 'joinGymRouteToSphere':
+      return joinGymRouteToSphere(myOpenid, event.gymRouteId);
     // 好友 / 留言（体验版 play 兼容）
     case 'listFriends':
       return listFriends(myOpenid);

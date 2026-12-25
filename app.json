@@ -9,7 +9,8 @@
     "pages/yanquan-more/yanquan-more",
     "pages/route-share/route-share",
     "pages/route-sphere/route-sphere",
-    "pages/route-stats/route-stats"
+    "pages/route-stats/route-stats",
+    "pages/gym-routes/gym-routes"
   ],
 
   "window": {

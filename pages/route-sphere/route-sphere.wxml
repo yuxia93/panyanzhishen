@@ -10,7 +10,7 @@
     bindtouchcancel="onCanvasTouchEnd"
   ></canvas>
 
-  <!-- 顶部栏：左侧状态提示 + 右侧快捷翻开收集册战绩页 -->
+  <!-- 顶部栏：左侧状态提示 + 右侧岩馆线路库与战绩按钮 -->
   <view class="sphere-top-bar" wx:if="{{!loading}}">
     <view class="hud-pill">
       <view class="hud-dot"></view>
@@ -19,15 +19,22 @@
       <text wx:else class="hud-text">待添加线路</text>
     </view>
 
-    <view class="stats-entry-pill" hover-class="dock-btn-hover" bindtap="openBookStats">
-      <view class="stats-bars">
-        <view class="stats-bar stats-bar-1"></view>
-        <view class="stats-bar stats-bar-2"></view>
-        <view class="stats-bar stats-bar-3"></view>
+    <view class="top-bar-right">
+      <view class="gym-lib-pill" hover-class="dock-btn-hover" bindtap="openGymRoutes">
+        <text class="gym-lib-star">✦</text>
+        <text class="gym-lib-txt">岩馆线路库</text>
       </view>
-      <text class="stats-entry-txt">{{rankInfo.label}}</text>
-      <text class="stats-entry-pts">{{minorPoints}}分</text>
-      <text class="stats-entry-arrow">›</text>
+
+      <view class="stats-entry-pill" hover-class="dock-btn-hover" bindtap="openBookStats">
+        <view class="stats-bars">
+          <view class="stats-bar stats-bar-1"></view>
+          <view class="stats-bar stats-bar-2"></view>
+          <view class="stats-bar stats-bar-3"></view>
+        </view>
+        <text class="stats-entry-txt">{{rankInfo.label}}</text>
+        <text class="stats-entry-pts">{{minorPoints}}分</text>
+        <text class="stats-entry-arrow">›</text>
+      </view>
     </view>
   </view>
 
@@ -102,6 +109,7 @@
       <view class="detail-head">
         <view class="detail-head-left">
           <view class="detail-title-row">
+            <text wx:if="{{selectedRoute.isGymCertified}}" class="cert-badge">✦ 岩馆认证</text>
             <text class="type-pill {{selectedRoute.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{selectedRoute.routeTypeLabel}}</text>
             <text class="detail-gym">{{selectedRoute.gym}}</text>
           </view>
@@ -142,10 +150,29 @@
         </view>
 
         <view class="detail-section">
-          <view class="detail-section-label">攀爬笔记</view>
-          <view class="detail-note-box">
-            {{selectedRoute.notes || '暂无攀爬笔记'}}
+          <view class="detail-section-label">线路说明 / Beta（只读）</view>
+          <view class="detail-desc-box {{selectedRoute.routeDesc ? '' : 'detail-desc-empty'}}">
+            {{selectedRoute.routeDesc || '创建人未填写线路说明'}}
           </view>
+        </view>
+
+        <view class="detail-section">
+          <view class="detail-note-head">
+            <text class="detail-section-label detail-section-label-inline">我的攀爬笔记</text>
+            <view
+              class="detail-save-note-btn {{detailNotesDirty ? 'detail-save-note-active' : ''}}"
+              bindtap="saveDetailNotes"
+            >
+              {{savingDetailNotes ? '保存中...' : '保存笔记'}}
+            </view>
+          </view>
+          <textarea
+            class="detail-note-textarea"
+            value="{{detailNotesDraft}}"
+            bindinput="onDetailNotesInput"
+            placeholder="记录你的体感、发力点或个人 Beta 心得..."
+            maxlength="240"
+          />
         </view>
       </scroll-view>
 
@@ -263,12 +290,12 @@
         </view>
 
         <view class="form-group form-group-last">
-          <text class="form-lbl">线路备注 / Beta（选填）</text>
+          <text class="form-lbl">线路说明 / Beta（选填）</text>
           <textarea
             class="form-textarea"
-            value="{{addForm.notes}}"
-            bindinput="onAddNotesInput"
-            placeholder="记录起步位置、难点动作或线路特点..."
+            value="{{addForm.routeDesc}}"
+            bindinput="onAddRouteDescInput"
+            placeholder="记录起步位置、难点动作或线路特点（分享后只读展示）..."
             maxlength="240"
           />
         </view>
@@ -416,6 +443,7 @@
 
                   <view class="book-item-body">
                     <view class="book-item-head">
+                      <text wx:if="{{item.isGymCertified}}" class="cert-badge cert-badge-sm">✦ 认证</text>
                       <text class="type-pill {{item.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{item.routeTypeLabel}}</text>
                       <text class="book-item-gym">{{item.gym}}</text>
                       <text wx:if="{{item.routePoints > 0}}" class="book-item-pts">+{{item.routePoints}}分</text>
@@ -428,7 +456,7 @@
                     <view wx:if="{{item.completedTimeText}}" class="book-item-time">
                       完攀于 {{item.completedTimeText}}
                     </view>
-                    <view wx:if="{{item.notes}}" class="book-item-notes">{{item.notes}}</view>
+                    <view wx:if="{{item.notes || item.routeDesc}}" class="book-item-notes">{{item.notes || item.routeDesc}}</view>
                   </view>
                 </view>
 

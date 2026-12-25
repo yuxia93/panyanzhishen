@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "岩馆线路库",
+  "navigationBarBackgroundColor": "#FFFFFF",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F2F8F6",
+  "enablePullDownRefresh": true
+}

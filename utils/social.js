@@ -38,9 +38,18 @@ module.exports = {
   saveRouteCard: (route) => callSocial('saveRouteCard', { route }),
   listMyRoutes: () => callSocial('listMyRoutes'),
   updateSavedRouteStatus: (routeId, completed) => callSocial('updateSavedRouteStatus', { routeId, completed }),
+  updateSavedRouteNotes: (routeId, notes) => callSocial('updateSavedRouteNotes', { routeId, notes }),
   deleteSavedRoute: (routeId) => callSocial('deleteSavedRoute', { routeId }),
   getSharedRoute: (routeId) => callSocial('getSharedRoute', { routeId }),
   getStickerBoard: () => callSocial('getStickerBoard'),
   placeSticker: (stickerKey, page) => callSocial('placeSticker', { stickerKey, page }),
+  getGymAdminStatus: () => callSocial('getGymAdminStatus'),
+  applyGymAdmin: (gym, reason) => callSocial('applyGymAdmin', { gym, reason }),
+  listGymAdminApplications: () => callSocial('listGymAdminApplications'),
+  reviewGymAdminApplication: (appId, decision) => callSocial('reviewGymAdminApplication', { appId, decision }),
+  listGymRoutes: (gym) => callSocial('listGymRoutes', { gym }),
+  addGymRoute: (route) => callSocial('addGymRoute', { route }),
+  removeGymRoute: (gymRouteId) => callSocial('removeGymRoute', { gymRouteId }),
+  joinGymRouteToSphere: (gymRouteId) => callSocial('joinGymRouteToSphere', { gymRouteId }),
   checkText: (content, scene = 2) => callSocial('checkText', { content, scene })
 };

@@ -24,6 +24,16 @@
   border-radius: 999rpx;
 }
 
+.cert-badge {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #B45309;
+  background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+  border: 1rpx solid #F59E0B;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+}
+
 .type-pill {
   font-size: 21rpx;
   font-weight: 500;

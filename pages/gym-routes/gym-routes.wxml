@@ -1,0 +1,213 @@
+<view class="gym-page">
+  <!-- 顶部 6 家默认岩馆切换栏 -->
+  <view class="gym-tabs-wrap">
+    <scroll-view scroll-x="true" class="gym-tabs-scroll">
+      <view class="gym-tabs-list">
+        <view
+          wx:for="{{gymList}}"
+          wx:key="name"
+          class="gym-tab-pill {{selectedGym === item.name ? 'gym-tab-active' : ''}}"
+          data-gym="{{item.name}}"
+          bindtap="selectGym"
+        >
+          <text>{{item.name}}</text>
+          <text wx:if="{{item.isAdmin}}" class="gym-admin-star">✦</text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 筛选 + 岩馆管理员发布入口 -->
+  <view class="toolbar-row">
+    <view class="type-filters">
+      <view
+        class="filter-pill {{typeFilter === 'all' ? 'filter-pill-active' : ''}}"
+        data-type="all"
+        bindtap="setTypeFilter"
+      >全部</view>
+      <view
+        class="filter-pill {{typeFilter === 'boulder' ? 'filter-pill-active' : ''}}"
+        data-type="boulder"
+        bindtap="setTypeFilter"
+      >抱石</view>
+      <view
+        class="filter-pill {{typeFilter === 'lead' ? 'filter-pill-active' : ''}}"
+        data-type="lead"
+        bindtap="setTypeFilter"
+      >难度</view>
+    </view>
+
+    <view wx:if="{{canAddCurrentGym}}" class="admin-add-btn" bindtap="openAddModal">
+      + 发布认证线路
+    </view>
+    <text wx:else class="route-total-hint">{{filteredRoutes.length}} 条认证线路</text>
+  </view>
+
+  <!-- 管理员身份提示条 -->
+  <view wx:if="{{canAddCurrentGym}}" class="admin-banner">
+    <text class="admin-banner-tag">✦ 岩馆管理员</text>
+    <text class="admin-banner-txt">你拥有「{{selectedGym}}」认证线路发布与下架权限</text>
+  </view>
+
+  <!-- 认证线路列表 -->
+  <view wx:if="{{loading}}" class="card state-box">正在加载「{{selectedGym}}」认证线路...</view>
+
+  <view wx:elif="{{filteredRoutes.length === 0}}" class="card state-box">
+    <view class="empty-title">「{{selectedGym}}」暂无认证线路</view>
+    <view class="empty-sub">
+      {{canAddCurrentGym ? '点击右上角「+ 发布认证线路」添加第一条官方线路吧' : '岩馆管理员发布线路后，可在这里一键加入你的线路星球'}}
+    </view>
+  </view>
+
+  <view wx:else class="route-list">
+    <view wx:for="{{filteredRoutes}}" wx:key="id" class="card gym-route-card">
+      <view class="rc-top">
+        <view class="rc-badges">
+          <text class="cert-badge">✦ 岩馆认证</text>
+          <text class="type-pill {{item.routeType === 'lead' ? 'type-pill-lead' : 'type-pill-boulder'}}">{{item.routeTypeLabel}}</text>
+          <view class="rc-grade-pill">
+            <view class="rc-color-dot" style="background-color: {{item.colorHex}}; border-color: {{item.colorBorder}};"></view>
+            <text class="rc-color-name">{{item.colorName}}</text>
+            <text class="rc-grade-txt">{{item.grade}}</text>
+          </view>
+        </view>
+        <text wx:if="{{item.routePoints > 0}}" class="rc-pts-tag">+{{item.routePoints}}分</text>
+      </view>
+
+      <view wx:if="{{item.images && item.images.length > 0}}" class="rc-img-grid">
+        <image
+          wx:for="{{item.images}}"
+          wx:for-item="imgUrl"
+          wx:key="*this"
+          class="rc-img"
+          src="{{imgUrl}}"
+          mode="aspectFill"
+          data-urls="{{item.images}}"
+          data-current="{{imgUrl}}"
+          bindtap="previewRouteImage"
+        />
+      </view>
+
+      <view wx:if="{{item.routeDesc}}" class="rc-desc-box">
+        <text class="rc-desc-lbl">线路说明 / Beta：</text>
+        <text class="rc-desc-txt">{{item.routeDesc}}</text>
+      </view>
+
+      <view class="rc-foot">
+        <view class="rc-creator">
+          <image class="rc-creator-avatar" src="{{item.creatorAvatar}}" mode="aspectFill" />
+          <text class="rc-creator-txt">{{item.creatorNickname}} · {{item.date}}</text>
+        </view>
+
+        <view class="rc-actions">
+          <text
+            wx:if="{{canAddCurrentGym}}"
+            class="rc-remove-link"
+            data-id="{{item.id}}"
+            bindtap="confirmRemoveRoute"
+          >下架</text>
+
+          <view wx:if="{{item.joined}}" class="rc-join-btn rc-join-done">已加入 ✓</view>
+          <view
+            wx:else
+            class="rc-join-btn"
+            data-id="{{item.id}}"
+            bindtap="joinToMySphere"
+          >{{joiningId === item.id ? '加入中...' : '+ 加入星球'}}</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 岩馆管理员：发布认证线路弹窗 -->
+  <view wx:if="{{showAddModal}}" class="modal-mask" bindtap="closeAddModal" catchtouchmove="noop">
+    <view class="sheet-card" catchtap="noop">
+      <view class="sheet-head">
+        <view class="sheet-title-wrap">
+          <text class="sheet-title">发布认证线路</text>
+          <text class="cert-badge">✦ {{selectedGym}}</text>
+        </view>
+        <view class="modal-close-btn" bindtap="closeAddModal">× 关闭</view>
+      </view>
+
+      <scroll-view scroll-y="true" class="sheet-scroll">
+        <view class="form-group">
+          <text class="form-lbl">线路类型</text>
+          <view class="type-segment">
+            <view
+              class="type-seg-item {{addForm.routeType === 'boulder' ? 'type-seg-active-boulder' : ''}}"
+              data-type="boulder"
+              bindtap="selectAddRouteType"
+            >抱石</view>
+            <view
+              class="type-seg-item {{addForm.routeType === 'lead' ? 'type-seg-active-lead' : ''}}"
+              data-type="lead"
+              bindtap="selectAddRouteType"
+            >难度</view>
+          </view>
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">{{addForm.routeType === 'lead' ? '难度等级（5.x）' : '抱石等级（V 级）'}}</text>
+          <picker
+            mode="selector"
+            range="{{currentGradeOptions}}"
+            value="{{addGradeIndex}}"
+            bindchange="onAddGradeChange"
+          >
+            <view class="form-picker">
+              <text class="form-picker-val">{{addForm.grade}}</text>
+              <text class="form-picker-arrow">▾</text>
+            </view>
+          </picker>
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">线路颜色（{{addForm.colorName}}）</text>
+          <view class="color-row">
+            <view
+              wx:for="{{holdColors}}"
+              wx:key="name"
+              class="color-dot-btn {{addForm.colorName === item.name ? 'color-dot-selected' : ''}}"
+              style="background-color: {{item.hex}}; border-color: {{item.border}};"
+              data-idx="{{index}}"
+              bindtap="selectAddColor"
+            ></view>
+          </view>
+        </view>
+
+        <view class="form-group">
+          <text class="form-lbl">线路照片（选填，最多 3 张）</text>
+          <view class="add-img-grid">
+            <view wx:for="{{addForm.images}}" wx:key="*this" class="add-img-wrap">
+              <image class="add-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
+              <view class="add-img-del" data-idx="{{index}}" bindtap="removeAddImage">×</view>
+            </view>
+            <view wx:if="{{addForm.images.length < 3}}" class="add-img-btn" bindtap="chooseAddImages">
+              <text class="add-img-plus">+</text>
+              <text class="add-img-txt">上传图片</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="form-group form-group-last">
+          <text class="form-lbl">线路说明 / Beta（选填）</text>
+          <textarea
+            class="form-textarea"
+            value="{{addForm.routeDesc}}"
+            bindinput="onAddRouteDescInput"
+            placeholder="填写起步、区域位置或官方定线说明（岩友加入后只读展示）..."
+            maxlength="240"
+          />
+        </view>
+      </scroll-view>
+
+      <view class="sheet-footer">
+        <button class="btn-secondary sheet-btn-sm" bindtap="closeAddModal">取消</button>
+        <button class="btn-primary sheet-btn-lg" bindtap="submitAddGymRoute" disabled="{{submittingAdd}}">
+          {{submittingAdd ? '发布中...' : '发布到岩馆线库'}}
+        </button>
+      </view>
+    </view>
+  </view>
+</view>

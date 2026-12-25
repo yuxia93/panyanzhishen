@@ -1,0 +1,354 @@
+const social = require('../../utils/social');
+const cloud = require('../../utils/cloud');
+const storage = require('../../utils/storage');
+const routePoints = require('../../utils/route-points');
+
+function createDefaultAddForm() {
+  const defaultColor = storage.HOLD_COLORS[3] || storage.HOLD_COLORS[0];
+  const defaultGrade = storage.BOULDER_GRADES[3] || storage.BOULDER_GRADES[0];
+  return {
+    routeType: 'boulder',
+    grade: defaultGrade,
+    colorName: defaultColor.name,
+    colorHex: defaultColor.hex,
+    colorBorder: defaultColor.border,
+    images: [],
+    routeDesc: ''
+  };
+}
+
+Page({
+  data: {
+    gymList: storage.PRESET_GYMS.map((name) => ({ name, isAdmin: false })),
+    selectedGym: storage.PRESET_GYMS[0],
+    approvedGyms: [],
+    canAddCurrentGym: false,
+
+    typeFilter: 'all', // 'all' | 'boulder' | 'lead'
+    loading: true,
+    routes: [],
+    filteredRoutes: [],
+    joiningId: '',
+
+    // 岩馆管理员发布线路弹窗
+    showAddModal: false,
+    submittingAdd: false,
+    holdColors: storage.HOLD_COLORS,
+    currentGradeOptions: storage.BOULDER_GRADES,
+    addGradeIndex: 3,
+    addForm: createDefaultAddForm()
+  },
+
+  _draftUploadedImages: [],
+
+  onShow() {
+    this.loadGymRoutes();
+  },
+
+  onUnload() {
+    if (this._draftUploadedImages.length > 0) {
+      cloud.deleteCloudFiles(this._draftUploadedImages);
+      this._draftUploadedImages = [];
+    }
+  },
+
+  async onPullDownRefresh() {
+    await this.loadGymRoutes();
+    wx.stopPullDownRefresh();
+  },
+
+  applyFilteredRoutes(routes, typeFilter) {
+    const list = Array.isArray(routes) ? routes : [];
+    const f = typeFilter || this.data.typeFilter || 'all';
+    const filtered = f === 'boulder'
+      ? list.filter((r) => r.routeType !== 'lead')
+      : f === 'lead'
+        ? list.filter((r) => r.routeType === 'lead')
+        : list;
+    this.setData({
+      routes: list,
+      typeFilter: f,
+      filteredRoutes: filtered
+    });
+  },
+
+  async loadGymRoutes() {
+    const gym = this.data.selectedGym;
+    this.setData({ loading: true });
+    try {
+      const res = await social.listGymRoutes(gym);
+      const approvedGyms = Array.isArray(res.approvedGyms) ? res.approvedGyms : [];
+      const gymList = storage.PRESET_GYMS.map((name) => ({
+        name,
+        isAdmin: approvedGyms.includes(name)
+      }));
+      const routes = (res.routes || []).map((r) => ({
+        ...r,
+        routePoints: routePoints.calcRoutePoints(r)
+      }));
+      this.setData({
+        gymList,
+        approvedGyms,
+        canAddCurrentGym: approvedGyms.includes(gym),
+        loading: false
+      });
+      this.applyFilteredRoutes(routes, this.data.typeFilter);
+    } catch (err) {
+      console.warn('[gym-routes] loadGymRoutes failed:', err);
+      this.setData({ loading: false });
+      wx.showToast({ title: (err && err.message) || '加载失败，请重试', icon: 'none' });
+    }
+  },
+
+  selectGym(e) {
+    const gym = e.currentTarget.dataset.gym;
+    if (!gym || gym === this.data.selectedGym) return;
+    this.setData({
+      selectedGym: gym,
+      canAddCurrentGym: this.data.approvedGyms.includes(gym),
+      typeFilter: 'all'
+    });
+    this.loadGymRoutes();
+  },
+
+  setTypeFilter(e) {
+    const type = e.currentTarget.dataset.type || 'all';
+    this.applyFilteredRoutes(this.data.routes, type);
+  },
+
+  async previewRouteImage(e) {
+    const rawUrls = e.currentTarget.dataset.urls || [];
+    const currentRaw = e.currentTarget.dataset.current;
+    if (!rawUrls.length) return;
+    const idx = Math.max(0, rawUrls.indexOf(currentRaw));
+    const resolved = await cloud.resolveImageUrls(rawUrls);
+    wx.previewImage({
+      current: resolved[idx] || currentRaw,
+      urls: resolved
+    });
+  },
+
+  async joinToMySphere(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id || this.data.joiningId) return;
+
+    this.setData({ joiningId: id });
+    wx.showLoading({ title: '加入星球中...', mask: true });
+    let ok = false;
+    let errText = '加入失败，请重试';
+    try {
+      await social.joinGymRouteToSphere(id);
+      const next = this.data.routes.map((r) => (r.id === id ? { ...r, joined: true } : r));
+      this.applyFilteredRoutes(next, this.data.typeFilter);
+      ok = true;
+    } catch (err) {
+      console.error('[gym-routes] joinGymRouteToSphere failed:', err);
+      if (err && err.message) errText = err.message;
+      if (errText.includes('已经在')) {
+        const next = this.data.routes.map((r) => (r.id === id ? { ...r, joined: true } : r));
+        this.applyFilteredRoutes(next, this.data.typeFilter);
+      }
+    } finally {
+      this.setData({ joiningId: '' });
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: ok ? '已加入星球' : errText,
+      icon: ok ? 'success' : 'none',
+      duration: ok ? 1600 : 2400
+    });
+  },
+
+  confirmRemoveRoute(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!id || !this.data.canAddCurrentGym) return;
+    wx.showModal({
+      title: '下架认证线路',
+      content: '确认从岩馆线路库下架这条线路吗？已加入用户星球的记录与积分不受影响。',
+      confirmColor: '#DC2626',
+      success: async (res) => {
+        if (!res.confirm) return;
+        wx.showLoading({ title: '下架中...', mask: true });
+        let ok = false;
+        let errText = '操作失败，请重试';
+        try {
+          await social.removeGymRoute(id);
+          const next = this.data.routes.filter((r) => r.id !== id);
+          this.applyFilteredRoutes(next, this.data.typeFilter);
+          ok = true;
+        } catch (err) {
+          console.error('[gym-routes] removeGymRoute failed:', err);
+          if (err && err.message) errText = err.message;
+        } finally {
+          wx.hideLoading();
+        }
+        wx.showToast({
+          title: ok ? '已下架' : errText,
+          icon: ok ? 'success' : 'none'
+        });
+      }
+    });
+  },
+
+  // ================= 岩馆管理员发布认证线路 =================
+  openAddModal() {
+    if (!this.data.canAddCurrentGym) return;
+    this._draftUploadedImages = [];
+    this.setData({
+      showAddModal: true,
+      currentGradeOptions: storage.BOULDER_GRADES,
+      addGradeIndex: 3,
+      addForm: createDefaultAddForm()
+    });
+  },
+
+  closeAddModal() {
+    if (this._draftUploadedImages.length > 0) {
+      cloud.deleteCloudFiles(this._draftUploadedImages);
+      this._draftUploadedImages = [];
+    }
+    this.setData({ showAddModal: false });
+  },
+
+  selectAddRouteType(e) {
+    const type = e.currentTarget.dataset.type === 'lead' ? 'lead' : 'boulder';
+    const options = type === 'lead' ? storage.ROUTE_GRADES : storage.BOULDER_GRADES;
+    const defaultIdx = type === 'lead' ? Math.min(4, options.length - 1) : Math.min(3, options.length - 1);
+    this.setData({
+      currentGradeOptions: options,
+      addGradeIndex: defaultIdx,
+      'addForm.routeType': type,
+      'addForm.grade': options[defaultIdx]
+    });
+  },
+
+  onAddGradeChange(e) {
+    const idx = Number(e.detail.value);
+    const grade = this.data.currentGradeOptions[idx] || '';
+    this.setData({
+      addGradeIndex: idx,
+      'addForm.grade': grade
+    });
+  },
+
+  selectAddColor(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const c = this.data.holdColors[idx];
+    if (!c) return;
+    this.setData({
+      'addForm.colorName': c.name,
+      'addForm.colorHex': c.hex,
+      'addForm.colorBorder': c.border
+    });
+  },
+
+  onAddRouteDescInput(e) {
+    this.setData({ 'addForm.routeDesc': e.detail.value });
+  },
+
+  chooseAddImages() {
+    const remain = 3 - this.data.addForm.images.length;
+    if (remain <= 0) return;
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      sizeType: ['compressed'],
+      sourceType: ['album', 'camera'],
+      success: async (res) => {
+        const files = res.tempFiles || [];
+        if (files.length === 0) return;
+        wx.showLoading({ title: '压缩上传中...', mask: true });
+        let errText = '';
+        try {
+          const uploaded = await Promise.all(
+            files.map((f) => cloud.uploadImage(f.tempFilePath, 'gym-route'))
+          );
+          const valid = uploaded.filter(Boolean);
+          this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
+          this.setData({
+            'addForm.images': [...this.data.addForm.images, ...valid]
+          });
+        } catch (err) {
+          console.error('[gym-routes] uploadImage failed:', err);
+          errText = cloud.formatCloudError(err, '图片上传失败');
+        } finally {
+          wx.hideLoading();
+        }
+        if (errText) {
+          wx.showToast({ title: errText, icon: 'none', duration: 2600 });
+        }
+      },
+      fail: (err) => {
+        const msg = String((err && err.errMsg) || '');
+        if (msg.includes('cancel')) return;
+        wx.showToast({ title: '无法打开相册，请检查权限', icon: 'none' });
+      }
+    });
+  },
+
+  removeAddImage(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const next = [...this.data.addForm.images];
+    const [removed] = next.splice(idx, 1);
+    if (removed && this._draftUploadedImages.includes(removed)) {
+      cloud.deleteCloudFiles([removed]);
+      this._draftUploadedImages = this._draftUploadedImages.filter((u) => u !== removed);
+    }
+    this.setData({ 'addForm.images': next });
+  },
+
+  async previewAddImage(e) {
+    const rawUrls = this.data.addForm.images || [];
+    const currentRaw = e.currentTarget.dataset.url;
+    const idx = Math.max(0, rawUrls.indexOf(currentRaw));
+    const resolved = await cloud.resolveImageUrls(rawUrls);
+    wx.previewImage({
+      current: resolved[idx] || currentRaw,
+      urls: resolved
+    });
+  },
+
+  async submitAddGymRoute() {
+    if (this.data.submittingAdd || !this.data.canAddCurrentGym) return;
+    const form = this.data.addForm;
+    this.setData({ submittingAdd: true });
+    wx.showLoading({ title: '发布中...', mask: true });
+    let ok = false;
+    let errText = '发布失败，请重试';
+    try {
+      const res = await social.addGymRoute({
+        gym: this.data.selectedGym,
+        routeType: form.routeType,
+        grade: form.grade,
+        colorName: form.colorName,
+        colorHex: form.colorHex,
+        colorBorder: form.colorBorder,
+        images: form.images,
+        routeDesc: form.routeDesc,
+        date: storage.formatDate()
+      });
+      this._draftUploadedImages = [];
+      this.setData({ showAddModal: false });
+      if (res && res.route) {
+        const created = { ...res.route, routePoints: routePoints.calcRoutePoints(res.route) };
+        this.applyFilteredRoutes([created, ...this.data.routes], this.data.typeFilter);
+      } else {
+        await this.loadGymRoutes();
+      }
+      ok = true;
+    } catch (err) {
+      console.error('[gym-routes] addGymRoute failed:', err);
+      if (err && err.message) errText = err.message;
+    } finally {
+      this.setData({ submittingAdd: false });
+      wx.hideLoading();
+    }
+    wx.showToast({
+      title: ok ? '认证线路已发布' : errText,
+      icon: ok ? 'success' : 'none',
+      duration: ok ? 1600 : 2600
+    });
+  },
+
+  noop() {}
+});
