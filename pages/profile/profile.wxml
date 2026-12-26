@@ -94,6 +94,18 @@
     </view>
   </view>
 
+  <!-- 3D 抱石模拟小游戏 -->
+  <view class="card tool-entry-card" bindtap="goBoulderGame">
+    <view class="tool-entry-left">
+      <view class="tool-entry-title-row">
+        <text class="section-title">3D 抱石模拟</text>
+        <text class="badge badge-cyan">试线 / 实攀</text>
+      </view>
+      <view class="tool-entry-sub">精细 3D 岩壁支点，自由缩放调视角，可选抓位、手型与重心操控</view>
+    </view>
+    <view class="tool-entry-arrow">去开爬 ›</view>
+  </view>
+
   <!-- 实用工具 -->
   <view class="card tool-entry-card" bindtap="goHoldMarker">
     <view class="tool-entry-left">

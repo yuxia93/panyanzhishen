@@ -1,0 +1,772 @@
+page {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #17212B;
+  user-select: none;
+}
+
+.game-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.gl-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+/* 三档可调透明度：默认清透(0.76)，点「透」可在 轻隐(0.45) / 高清(0.92) / 清透(0.76) 间切换 */
+.ui-alpha-0 {
+  opacity: 0.78;
+  transition: opacity 0.2s ease;
+}
+
+.ui-alpha-1 {
+  opacity: 0.46;
+  transition: opacity 0.2s ease;
+}
+
+.ui-alpha-2 {
+  opacity: 0.94;
+  transition: opacity 0.2s ease;
+}
+
+/* 通用毛玻璃半透明胶囊与面板 */
+.glass-pill {
+  background-color: rgba(15, 23, 34, 0.46);
+  border: 1rpx solid rgba(255, 255, 255, 0.22);
+  border-radius: 999rpx;
+  color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.glass-panel {
+  background-color: rgba(15, 23, 34, 0.48);
+  border: 1rpx solid rgba(255, 255, 255, 0.20);
+  border-radius: 22rpx;
+  color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+
+.glass-panel-strong {
+  background-color: rgba(15, 23, 34, 0.78);
+  border: 1rpx solid rgba(255, 255, 255, 0.26);
+  border-radius: 28rpx;
+  color: #FFFFFF;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+
+.pill-active {
+  transform: scale(0.95);
+  background-color: rgba(20, 184, 166, 0.42);
+}
+
+/* ================= 顶部状态栏 ================= */
+.top-hud {
+  position: absolute;
+  left: 18rpx;
+  right: 18rpx;
+  top: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-height: 64rpx;
+}
+
+.back-pill {
+  width: 60rpx;
+  height: 60rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.back-arrow {
+  font-size: 40rpx;
+  line-height: 1;
+  margin-top: -4rpx;
+  color: #FFFFFF;
+}
+
+.route-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  height: 60rpx;
+  padding: 0 18rpx;
+  min-width: 0;
+  max-width: 280rpx;
+}
+
+.route-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 8rpx rgba(255, 255, 255, 0.45);
+}
+
+.route-grade {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.route-name {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.88);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-caret {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.7);
+  flex-shrink: 0;
+}
+
+/* 试线 / 实攀 切换胶囊 */
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  height: 60rpx;
+  padding: 4rpx;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.mode-item {
+  height: 50rpx;
+  line-height: 50rpx;
+  padding: 0 18rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.mode-item-trial {
+  background-color: rgba(56, 189, 248, 0.72);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.mode-item-real {
+  background-color: rgba(20, 184, 166, 0.82);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+/* 线路下拉菜单 */
+.route-dropdown {
+  margin-top: 12rpx;
+  padding: 10rpx;
+  max-width: 480rpx;
+}
+
+.route-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12rpx 16rpx;
+  border-radius: 14rpx;
+  margin-bottom: 6rpx;
+}
+
+.route-opt:last-child {
+  margin-bottom: 0;
+}
+
+.route-opt-active {
+  background-color: rgba(20, 184, 166, 0.34);
+  border: 1rpx solid rgba(94, 234, 212, 0.45);
+}
+
+.route-opt-left {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.route-opt-grade {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.route-opt-title {
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.route-opt-wall {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+/* 实攀模式专属：耐力条 + 重心稳定条 */
+.vitals-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 12rpx;
+  max-width: 520rpx;
+}
+
+.vital-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  height: 44rpx;
+  padding: 0 14rpx;
+}
+
+.vital-lbl {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.85);
+  flex-shrink: 0;
+}
+
+.vital-track {
+  flex: 1;
+  height: 10rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.vital-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  transition: width 0.12s linear, background-color 0.2s ease;
+}
+
+.fill-stamina {
+  background: linear-gradient(90deg, #10B981, #34D399);
+}
+
+.fill-stability {
+  background: linear-gradient(90deg, #06B6D4, #38BDF8);
+}
+
+.fill-warn {
+  background: linear-gradient(90deg, #F59E0B, #FBBF24);
+}
+
+.fill-danger {
+  background: linear-gradient(90deg, #EF4444, #F87171);
+}
+
+.vital-num {
+  width: 42rpx;
+  text-align: right;
+  font-size: 20rpx;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #FFFFFF;
+}
+
+@keyframes pulseDanger {
+  0%, 100% { border-color: rgba(248, 113, 113, 0.35); }
+  50% { border-color: rgba(248, 113, 113, 0.95); }
+}
+
+.vital-shake {
+  animation: pulseDanger 0.55s infinite;
+}
+
+/* 右侧边栏微型缩放与透度钮 */
+.side-zoom-col {
+  position: absolute;
+  right: 18rpx;
+  top: 32%;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  pointer-events: none;
+}
+
+.glass-circle-btn {
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 50%;
+  background-color: rgba(15, 23, 34, 0.38);
+  border: 1rpx solid rgba(255, 255, 255, 0.20);
+  color: rgba(255, 255, 255, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30rpx;
+  font-weight: 500;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.alpha-btn {
+  font-size: 21rpx;
+}
+
+/* 顶部轻提示 */
+.floating-tip {
+  position: absolute;
+  left: 50%;
+  top: 190rpx;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background-color: rgba(15, 23, 34, 0.42);
+  border: 1rpx solid rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.90);
+  font-size: 21rpx;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ================= 底部操控区 ================= */
+.bottom-hud {
+  position: absolute;
+  left: 18rpx;
+  right: 18rpx;
+  bottom: calc(18rpx + env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  pointer-events: none;
+}
+
+/* 选中支点时的抓握位置 & 手型微面板 */
+.hold-action-strip {
+  padding: 14rpx 18rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
+}
+
+.strip-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.hold-role-tag {
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background-color: rgba(250, 204, 21, 0.85);
+  color: #1E293B;
+  font-size: 19rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.hold-role-start {
+  background-color: rgba(56, 189, 248, 0.85);
+  color: #0F172A;
+}
+
+.strip-hold-type {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.strip-eval {
+  font-size: 20rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eval-good {
+  color: #5EEAD4;
+}
+
+.eval-ok {
+  color: #BAE6FD;
+}
+
+.eval-bad {
+  color: #FCA5A5;
+}
+
+.strip-close {
+  width: 40rpx;
+  height: 40rpx;
+  line-height: 38rpx;
+  text-align: center;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 26rpx;
+  flex-shrink: 0;
+}
+
+.strip-pills-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.row-tag {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.68);
+  flex-shrink: 0;
+  width: 44rpx;
+}
+
+.pills-scroll {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.micro-pill {
+  padding: 7rpx 16rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1rpx solid rgba(255, 255, 255, 0.18);
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.micro-pill-spot {
+  background-color: rgba(20, 184, 166, 0.68);
+  border-color: rgba(94, 234, 212, 0.9);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.micro-pill-grip {
+  background-color: rgba(14, 165, 233, 0.68);
+  border-color: rgba(125, 211, 252, 0.9);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.grab-exec-btn {
+  flex-shrink: 0;
+  height: 52rpx;
+  line-height: 52rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.90), rgba(13, 148, 136, 0.92));
+  border: 1rpx solid rgba(153, 246, 228, 0.65);
+  color: #FFFFFF;
+  font-size: 23rpx;
+  font-weight: 600;
+  box-shadow: 0 4rpx 12rpx rgba(13, 148, 136, 0.32);
+}
+
+.grab-exec-disabled {
+  background: rgba(100, 116, 139, 0.42);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.52);
+  box-shadow: none;
+}
+
+/* 底部左右角落分置：中间完全通透不遮挡攀爬者 */
+.dock-corners {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+/* 左下角：重心微调盘 */
+.cog-widget {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  pointer-events: auto;
+}
+
+.cog-pad {
+  position: relative;
+  width: 142rpx;
+  height: 142rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(15, 23, 34, 0.36);
+  border: 1.5rpx solid rgba(255, 255, 255, 0.26);
+}
+
+.cog-cross-h {
+  position: absolute;
+  width: 76%;
+  height: 1rpx;
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.cog-cross-v {
+  position: absolute;
+  width: 1rpx;
+  height: 76%;
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.cog-ring-inner {
+  position: absolute;
+  width: 66rpx;
+  height: 66rpx;
+  border-radius: 50%;
+  border: 1rpx dashed rgba(255, 255, 255, 0.22);
+}
+
+.cog-knob {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #5EEAD4, #0D9488);
+  border: 2rpx solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 12rpx rgba(45, 212, 191, 0.65);
+  will-change: transform;
+}
+
+.cog-footer {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  background-color: rgba(15, 23, 34, 0.38);
+}
+
+.cog-lbl {
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.cog-reset-link {
+  font-size: 20rpx;
+  color: #5EEAD4;
+  font-weight: 500;
+}
+
+/* 右下角：四肢与快捷按钮 */
+.limbs-widget {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10rpx;
+  pointer-events: auto;
+}
+
+.limb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8rpx;
+}
+
+.limb-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  width: 118rpx;
+  height: 56rpx;
+  font-size: 23rpx;
+  font-weight: 500;
+}
+
+.limb-dot {
+  width: 13rpx;
+  height: 13rpx;
+  border-radius: 50%;
+}
+
+.dot-lh { background-color: #38BDF8; }
+.dot-rh { background-color: #2DD4BF; }
+.dot-lf { background-color: #FBBF24; }
+.dot-rf { background-color: #FB923C; }
+
+.limb-chip-lh {
+  background-color: rgba(56, 189, 248, 0.52);
+  border-color: rgba(125, 211, 252, 0.95);
+  font-weight: 600;
+}
+
+.limb-chip-rh {
+  background-color: rgba(45, 212, 191, 0.52);
+  border-color: rgba(153, 246, 228, 0.95);
+  font-weight: 600;
+}
+
+.limb-chip-lf {
+  background-color: rgba(251, 191, 36, 0.50);
+  border-color: rgba(253, 230, 138, 0.95);
+  font-weight: 600;
+}
+
+.limb-chip-rf {
+  background-color: rgba(251, 146, 60, 0.50);
+  border-color: rgba(254, 215, 170, 0.95);
+  font-weight: 600;
+}
+
+.quick-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.mini-tool {
+  height: 46rpx;
+  line-height: 46rpx;
+  padding: 0 18rpx;
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* ================= 完攀 / 脱落 结算卡片 ================= */
+.result-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 44rpx;
+  background-color: rgba(10, 16, 24, 0.34);
+}
+
+.result-card {
+  width: 100%;
+  max-width: 560rpx;
+  padding: 34rpx 32rpx 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.result-badge {
+  padding: 6rpx 22rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+
+.badge-top {
+  background-color: rgba(16, 185, 129, 0.28);
+  border: 1rpx solid rgba(52, 211, 153, 0.75);
+  color: #6EE7B7;
+}
+
+.badge-fall {
+  background-color: rgba(239, 68, 68, 0.26);
+  border: 1rpx solid rgba(248, 113, 113, 0.75);
+  color: #FCA5A5;
+}
+
+.result-title {
+  margin-top: 16rpx;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.result-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.result-stats {
+  width: 100%;
+  display: flex;
+  justify-content: space-around;
+  margin: 26rpx 0;
+  padding: 18rpx 12rpx;
+  border-radius: 18rpx;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.r-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.r-val {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #5EEAD4;
+  font-variant-numeric: tabular-nums;
+}
+
+.r-lbl {
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.result-btns {
+  width: 100%;
+  display: flex;
+  gap: 14rpx;
+}
+
+.res-btn {
+  flex: 1;
+  height: 72rpx;
+  line-height: 72rpx;
+  border-radius: 999rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+  text-align: center;
+}
+
+.res-btn-ghost {
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1rpx solid rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+}
+
+.res-btn-primary {
+  background: linear-gradient(135deg, #14B8A6, #0D9488);
+  color: #FFFFFF;
+}

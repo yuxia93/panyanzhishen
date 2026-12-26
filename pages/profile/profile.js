@@ -220,6 +220,10 @@ Page({
     wx.navigateTo({ url: '/pages/hold-marker/hold-marker' });
   },
 
+  goBoulderGame() {
+    wx.navigateTo({ url: '/pages/boulder-game/boulder-game' });
+  },
+
   // ================= 生成岩友资料卡 =================
   async generateClimberCard() {
     wx.showLoading({ title: '正在生成岩友资料卡...', mask: true });

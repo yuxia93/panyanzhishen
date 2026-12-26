@@ -1,0 +1,267 @@
+<wxs module="cogWxs" src="./boulder-game.wxs"></wxs>
+
+<view class="game-root">
+  <!-- 全屏原生硬件加速 WebGL 3D 岩壁画布 -->
+  <canvas
+    id="boulderGlCanvas"
+    type="webgl"
+    class="gl-canvas"
+    disable-scroll="true"
+    bindtouchstart="onGlTouchStart"
+    bindtouchmove="onGlTouchMove"
+    bindtouchend="onGlTouchEnd"
+    bindtouchcancel="onGlTouchEnd"
+  ></canvas>
+
+  <!-- ================= 顶部极简半透明状态栏（避让右上角胶囊） ================= -->
+  <view
+    class="top-hud ui-alpha-{{uiAlphaLevel}}"
+    style="padding-top: {{topSafePx}}px; padding-right: {{rightCapsuleSafePx}}px;"
+  >
+    <view class="top-row">
+      <view class="glass-pill back-pill" hover-class="pill-active" bindtap="goBack">
+        <text class="back-arrow">‹</text>
+      </view>
+
+      <!-- 线路切换胶囊 -->
+      <view class="glass-pill route-pill" hover-class="pill-active" bindtap="toggleRouteMenu">
+        <view class="route-dot" style="background-color: {{currentRoute.colorHex}};"></view>
+        <text class="route-grade">{{currentRoute.grade}}</text>
+        <text class="route-name">{{currentRoute.name}}</text>
+        <text class="route-caret">{{showRouteMenu ? '▴' : '▾'}}</text>
+      </view>
+
+      <!-- 试线模式 / 实攀模式 一键切换 -->
+      <view class="glass-pill mode-switch">
+        <view
+          class="mode-item {{mode === 'trial' ? 'mode-item-trial' : ''}}"
+          data-mode="trial"
+          bindtap="switchMode"
+        >试线</view>
+        <view
+          class="mode-item {{mode === 'real' ? 'mode-item-real' : ''}}"
+          data-mode="real"
+          bindtap="switchMode"
+        >实攀</view>
+      </view>
+    </view>
+
+    <!-- 展开的简洁线路选择条 -->
+    <view wx:if="{{showRouteMenu}}" class="route-dropdown glass-panel">
+      <view
+        wx:for="{{routeList}}"
+        wx:key="id"
+        class="route-opt {{item.id === currentRoute.id ? 'route-opt-active' : ''}}"
+        data-index="{{index}}"
+        bindtap="selectRoute"
+      >
+        <view class="route-opt-left">
+          <view class="route-dot" style="background-color: {{item.colorHex}};"></view>
+          <text class="route-opt-grade">{{item.grade}}</text>
+          <text class="route-opt-title">{{item.name}}</text>
+        </view>
+        <text class="route-opt-wall">{{item.wallStyle}}</text>
+      </view>
+    </view>
+
+    <!-- 仅【实攀模式】显示耐力条与重心稳定值；【试线模式】严格隐藏 -->
+    <view wx:if="{{mode === 'real'}}" class="vitals-row">
+      <view class="vital-box glass-pill">
+        <text class="vital-lbl">耐力</text>
+        <view class="vital-track">
+          <view
+            class="vital-fill {{hudStamina < 25 ? 'fill-danger' : (hudStamina < 55 ? 'fill-warn' : 'fill-stamina')}}"
+            style="width: {{hudStamina}}%;"
+          ></view>
+        </view>
+        <text class="vital-num">{{hudStamina}}</text>
+      </view>
+
+      <view class="vital-box glass-pill {{hudStability < 28 ? 'vital-shake' : ''}}">
+        <text class="vital-lbl">稳定</text>
+        <view class="vital-track">
+          <view
+            class="vital-fill {{hudStability < 28 ? 'fill-danger' : (hudStability < 58 ? 'fill-warn' : 'fill-stability')}}"
+            style="width: {{hudStability}}%;"
+          ></view>
+        </view>
+        <text class="vital-num">{{hudStability}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 右侧悬浮极简微距缩放与透明度微胶囊（方便单手/模拟器缩放，不挡中心岩壁） -->
+  <view class="side-zoom-col ui-alpha-{{uiAlphaLevel}}">
+    <view class="glass-circle-btn" hover-class="pill-active" data-dir="-1" bindtap="stepZoom">+</view>
+    <view class="glass-circle-btn" hover-class="pill-active" data-dir="1" bindtap="stepZoom">−</view>
+    <view class="glass-circle-btn alpha-btn" hover-class="pill-active" bindtap="cycleUiAlpha">透</view>
+  </view>
+
+  <!-- 首次进入轻提示条（3.5秒或操作后自动隐去） -->
+  <view wx:if="{{tipBanner}}" class="floating-tip ui-alpha-{{uiAlphaLevel}}">
+    <text>{{tipBanner}}</text>
+  </view>
+
+  <!-- ================= 底部周边化半透明操控区（中间留空透出岩壁） ================= -->
+  <view class="bottom-hud ui-alpha-{{uiAlphaLevel}}">
+    <!-- 选中支点时的悬浮抓握微面板：可选抓握位置 + 可选手型/脚法 -->
+    <view wx:if="{{selectedHold}}" class="hold-action-strip glass-panel">
+      <view class="strip-head">
+        <view class="strip-title-wrap">
+          <text class="hold-role-tag" wx:if="{{selectedHold.role === 'top'}}">TOP</text>
+          <text class="hold-role-tag hold-role-start" wx:elif="{{selectedHold.role === 'start'}}">起步</text>
+          <text class="strip-hold-type">{{selectedHold.typeLabel}}</text>
+          <text class="strip-eval {{moveEval.reachable ? (moveEval.matchScore >= 1.04 ? 'eval-good' : 'eval-ok') : 'eval-bad'}}">{{moveEval.reachable ? (moveEval.reason + ' · ' + moveEval.matchLabel) : moveEval.reason}}</text>
+        </view>
+        <view class="strip-close" bindtap="clearSelectedHold">×</view>
+      </view>
+
+      <!-- 第一行：支点抓握位置选择（与 3D 支点表面发光点同步） -->
+      <view class="strip-pills-row">
+        <text class="row-tag">抓位</text>
+        <view class="pills-scroll">
+          <view
+            wx:for="{{selectedHold.spots}}"
+            wx:key="id"
+            class="micro-pill {{selectedSpotId === item.id ? 'micro-pill-spot' : ''}}"
+            data-spot="{{item.id}}"
+            bindtap="selectGripSpot"
+          >{{item.label}}</view>
+        </view>
+      </view>
+
+      <!-- 第二行：手型（或脚法）选择 + 立即发力动作键 -->
+      <view class="strip-pills-row">
+        <text class="row-tag">{{isHandActive ? '手型' : '脚法'}}</text>
+        <view class="pills-scroll">
+          <block wx:if="{{isHandActive}}">
+            <view
+              wx:for="{{handGrips}}"
+              wx:key="id"
+              class="micro-pill {{selectedGripId === item.id ? 'micro-pill-grip' : ''}}"
+              data-grip="{{item.id}}"
+              bindtap="selectGripType"
+            >{{item.name}}</view>
+          </block>
+          <block wx:else>
+            <view
+              wx:for="{{footTechs}}"
+              wx:key="id"
+              class="micro-pill {{selectedGripId === item.id ? 'micro-pill-grip' : ''}}"
+              data-grip="{{item.id}}"
+              bindtap="selectGripType"
+            >{{item.name}}</view>
+          </block>
+        </view>
+
+        <view
+          class="grab-exec-btn {{moveEval.reachable ? '' : 'grab-exec-disabled'}}"
+          hover-class="pill-active"
+          bindtap="confirmLimbMove"
+        >{{actionBtnText}}</view>
+      </view>
+    </view>
+
+    <!-- 左右分置操控底座：左拇指重心盘 + 右拇指四肢选择与快捷操作 -->
+    <view class="dock-corners">
+      <!-- 左下：WXS 零延迟半透明重心微调盘 -->
+      <view class="cog-widget">
+        <view
+          class="cog-pad glass-panel"
+          prop="{{cogSyncToken}}"
+          change:prop="{{cogWxs.onResetProp}}"
+          catchtouchstart="{{cogWxs.touchStart}}"
+          catchtouchmove="{{cogWxs.touchMove}}"
+          catchtouchend="{{cogWxs.touchEnd}}"
+          catchtouchcancel="{{cogWxs.touchEnd}}"
+        >
+          <view class="cog-cross-h"></view>
+          <view class="cog-cross-v"></view>
+          <view class="cog-ring-inner"></view>
+          <view id="cogKnob" class="cog-knob"></view>
+        </view>
+        <view class="cog-footer">
+          <text class="cog-lbl">重心</text>
+          <text class="cog-reset-link" bindtap="resetCogCenter">归中</text>
+        </view>
+      </view>
+
+      <!-- 右下：极简 2×2 四肢切换 + 撤回/视角/重攀 -->
+      <view class="limbs-widget">
+        <view class="limb-grid">
+          <view
+            class="limb-chip glass-pill {{activeLimb === 'LH' ? 'limb-chip-lh' : ''}}"
+            data-limb="LH"
+            bindtap="selectLimb"
+          >
+            <view class="limb-dot dot-lh"></view>
+            <text>左手</text>
+          </view>
+          <view
+            class="limb-chip glass-pill {{activeLimb === 'RH' ? 'limb-chip-rh' : ''}}"
+            data-limb="RH"
+            bindtap="selectLimb"
+          >
+            <view class="limb-dot dot-rh"></view>
+            <text>右手</text>
+          </view>
+          <view
+            class="limb-chip glass-pill {{activeLimb === 'LF' ? 'limb-chip-lf' : ''}}"
+            data-limb="LF"
+            bindtap="selectLimb"
+          >
+            <view class="limb-dot dot-lf"></view>
+            <text>左脚</text>
+          </view>
+          <view
+            class="limb-chip glass-pill {{activeLimb === 'RF' ? 'limb-chip-rf' : ''}}"
+            data-limb="RF"
+            bindtap="selectLimb"
+          >
+            <view class="limb-dot dot-rf"></view>
+            <text>右脚</text>
+          </view>
+        </view>
+
+        <view class="quick-tools-row">
+          <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="undoStep">撤回</view>
+          <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="resetCamera">视角</view>
+          <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="restartClimb">重攀</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ================= 完攀 / 脱落 半透明轻量结算浮层 ================= -->
+  <view wx:if="{{resultModal}}" class="result-overlay">
+    <view class="result-card glass-panel-strong">
+      <view class="result-badge {{resultModal.type === 'topped' ? 'badge-top' : 'badge-fall'}}">
+        {{resultModal.type === 'topped' ? 'TOP 完攀成功' : 'FALL 脱落'}}
+      </view>
+      <view class="result-title">{{resultModal.title}}</view>
+      <view class="result-sub">{{resultModal.subtitle}}</view>
+
+      <view class="result-stats">
+        <view class="r-stat">
+          <text class="r-val">{{resultModal.moves}}</text>
+          <text class="r-lbl">总步数</text>
+        </view>
+        <view class="r-stat">
+          <text class="r-val">{{resultModal.timeStr}}s</text>
+          <text class="r-lbl">攀爬用时</text>
+        </view>
+        <view wx:if="{{mode === 'real'}}" class="r-stat">
+          <text class="r-val">{{resultModal.staminaLeft}}%</text>
+          <text class="r-lbl">剩余耐力</text>
+        </view>
+      </view>
+
+      <view class="result-btns">
+        <view wx:if="{{resultModal.type === 'fallen'}}" class="res-btn res-btn-ghost" bindtap="undoFromFall">撤回上一步</view>
+        <view class="res-btn res-btn-ghost" bindtap="restartClimb">再爬一次</view>
+        <view wx:if="{{resultModal.type === 'topped'}}" class="res-btn res-btn-primary" bindtap="nextRoute">下一条线 ›</view>
+        <view wx:elif="{{mode === 'real'}}" class="res-btn res-btn-primary" data-mode="trial" bindtap="switchMode">切试线研究</view>
+      </view>
+    </view>
+  </view>
+</view>
