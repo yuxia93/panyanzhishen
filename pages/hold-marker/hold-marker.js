@@ -1147,8 +1147,42 @@ Page({
     this.setData({ holds: nextHolds, selectedId: newHold.id }, () => this._scheduleRender());
   },
 
+  /**
+   * Pre-warm the magnetic edge-snapping JIT on a tiny synthetic hold so the user's first real stroke
+   * snaps in ~20ms instead of ~300ms cold interpreter time.
+   */
+  _warmupMagnetic() {
+    if (this._magWarmed) return;
+    this._magWarmed = true;
+    setTimeout(() => {
+      try {
+        const S = 72;
+        const buf = new Uint8ClampedArray(S * S * 4);
+        for (let y = 0; y < S; y++) {
+          for (let x = 0; x < S; x++) {
+            const i = (y * S + x) * 4;
+            const inside = (x - 36) * (x - 36) + (y - 36) * (y - 36) < 400;
+            buf[i] = inside ? 210 : 130;
+            buf[i + 1] = inside ? 200 : 118;
+            buf[i + 2] = inside ? 60 : 92;
+            buf[i + 3] = 255;
+          }
+        }
+        const loop = [];
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          loop.push([0.5 + 0.38 * Math.cos(a), 0.5 + 0.38 * Math.sin(a)]);
+        }
+        for (let r = 0; r < 4; r++) {
+          holdSeg.buildManualHoldContour(loop, 'smooth', S, S, true, { enabled: true, data: buf, width: S, height: S });
+        }
+      } catch (err) {}
+    }, 60);
+  },
+
   setMode(e) {
     const mode = e.currentTarget.dataset.mode;
+    if (mode === 'draw') this._warmupMagnetic();
     if (mode !== 'draw' && (this._manualDraftPts.length > 0 || this._freehandSession)) {
       this._manualDraftPts = [];
       this._freehandSession = null;

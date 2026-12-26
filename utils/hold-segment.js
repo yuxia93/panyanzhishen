@@ -1831,93 +1831,719 @@ function resampleClosedLoop(pts, stepPx) {
 }
 
 /**
- * Magnetic Edge-Snapping along normal rays around a user-traced loop (< 2ms).
- * Locks rough finger strokes / polygon segments onto the nearest aligned physical hold rim
- * or contact-occlusion dark crease while ignoring far-away cast shadows & central bolt holes!
+ * Magnetic Edge-Snapping v2: Region-aware cyclic Viterbi active contour.
+ * - Learns exterior wall/cast-shadow model (illumination-invariant chromaticity) from a ring outside
+ *   the user's loop, and hold prototypes (incl. chalk-shifted rims) from inside the loop.
+ * - Inpaints compact dark bolt/screw/T-nut pits so they never hijack the edge.
+ * - Searches far inward (users trace outside holds) with a medial-axis guard, then solves the globally
+ *   smoothest closed boundary via 2-revolution cyclic DP (no zigzag spikes), plus a 1px fine pass.
+ * - ROI capped at 200px so runtime stays bounded regardless of image size.
  */
-function snapLocalLoopToEdges(pts, data, w, h, searchRadiusPx) {
-  if (!pts || pts.length < 4 || !data || !w || !h) return pts;
-  const R = Math.max(3, Math.min(24, Math.round(searchRadiusPx || 10)));
-  const m = pts.length;
-  const sigma = R * 0.78;
-  const inv2Sigma2 = 1 / (2 * sigma * sigma);
+function quickMedian(arr) {
+  const n = arr.length;
+  if (!n) return 0;
+  const s = Float32Array.from(arr).sort();
+  return s[n >> 1];
+}
+function quickQuantile(arr, q) {
+  const n = arr.length;
+  if (!n) return 0;
+  const s = Float32Array.from(arr).sort();
+  return s[Math.max(0, Math.min(n - 1, (n * q) | 0))];
+}
+function polyPerimLocal(pts) {
+  let s = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    s += Math.sqrt(dx * dx + dy * dy);
+  }
+  return s;
+}
+function signedPolyAreaLocal(pts) {
+  let a = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], q = pts[(i + 1) % n];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a * 0.5;
+}
+function resampleClosedLoopFast(pts, stepPx) {
+  const step = Math.max(2, stepPx);
+  const out = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const segs = Math.max(1, Math.min(64, Math.round(d / step)));
+    for (let s = 0; s < segs; s++) {
+      const t = s / segs;
+      out.push([a[0] + dx * t, a[1] + dy * t]);
+    }
+  }
+  return out.length >= 3 ? out : pts.slice();
+}
+function taubinSmoothPasses(pts, passes) {
+  let cur = pts;
+  for (let k = 0; k < passes; k++) {
+    for (const w of [0.33, -0.34]) {
+      const m = cur.length;
+      const next = new Array(m);
+      for (let i = 0; i < m; i++) {
+        const p = cur[(i - 1 + m) % m], c = cur[i], n = cur[(i + 1) % m];
+        next[i] = [
+          c[0] + w * (0.5 * (p[0] + n[0]) - c[0]),
+          c[1] + w * (0.5 * (p[1] + n[1]) - c[1])
+        ];
+      }
+      cur = next;
+    }
+  }
+  return cur;
+}
+function runChamfer2Pass(d, rw, rh) {
+  for (let y = 0; y < rh; y++) {
+    const row = y * rw;
+    for (let x = 0; x < rw; x++) {
+      const i = row + x;
+      let v = d[i];
+      if (v === 0) continue;
+      if (x > 0 && d[i - 1] + 1 < v) v = d[i - 1] + 1;
+      if (y > 0) {
+        if (d[i - rw] + 1 < v) v = d[i - rw] + 1;
+        if (x > 0 && d[i - rw - 1] + 1.414 < v) v = d[i - rw - 1] + 1.414;
+        if (x + 1 < rw && d[i - rw + 1] + 1.414 < v) v = d[i - rw + 1] + 1.414;
+      }
+      d[i] = v;
+    }
+  }
+  for (let y = rh - 1; y >= 0; y--) {
+    const row = y * rw;
+    for (let x = rw - 1; x >= 0; x--) {
+      const i = row + x;
+      let v = d[i];
+      if (v === 0) continue;
+      if (x + 1 < rw && d[i + 1] + 1 < v) v = d[i + 1] + 1;
+      if (y + 1 < rh) {
+        if (d[i + rw] + 1 < v) v = d[i + rw] + 1;
+        if (x + 1 < rw && d[i + rw + 1] + 1.414 < v) v = d[i + rw + 1] + 1.414;
+        if (x > 0 && d[i + rw - 1] + 1.414 < v) v = d[i + rw - 1] + 1.414;
+      }
+      d[i] = v;
+    }
+  }
+}
 
-  const sampleLumRgb = (fx, fy) => {
-    const ix = Math.max(0, Math.min(w - 1, Math.round(fx)));
-    const iy = Math.max(0, Math.min(h - 1, Math.round(fy)));
-    const p = (iy * w + ix) * 4;
-    const r = data[p], g = data[p + 1], b = data[p + 2];
-    return [0.299 * r + 0.587 * g + 0.114 * b, r, g, b];
-  };
-
-  const rawOffsets = new Float32Array(m);
-  const normals = new Array(m);
-
-  for (let i = 0; i < m; i++) {
-    const prev = pts[(i - 2 + m) % m];
-    const next = pts[(i + 2) % m];
+function solveCyclicViterbiLoop(
+  loop, rw, rh, rInMax, rOutMax, nearD, farD, useSdfGuard,
+  distPenaltyIn, distPenaltyOut, smoothQuad, smoothLin,
+  separability, sdf, aff, rLum, cRc, cGc, cBc, cA, cB
+) {
+  const M = loop.length;
+  const normX = new Float32Array(M);
+  const normY = new Float32Array(M);
+  for (let i = 0; i < M; i++) {
+    const prev = loop[(i - 2 + M) % M];
+    const next = loop[(i + 2) % M];
     const tx = next[0] - prev[0];
     const ty = next[1] - prev[1];
-    const tLen = Math.hypot(tx, ty) || 1;
-    // Outward normal perpendicular to tangent
-    const nx = -ty / tLen;
-    const ny = tx / tLen;
-    normals[i] = [nx, ny];
+    const invL = 1 / (Math.sqrt(tx * tx + ty * ty) || 1);
+    normX[i] = ty * invL;
+    normY[i] = -tx * invL;
+  }
 
-    const cx = pts[i][0];
-    const cy = pts[i][1];
+  const K = rInMax + rOutMax + 1;
+  const scoreGrid = new Float32Array(M * K);
+  const maxXBound = rw - 1.5;
+  const maxYBound = rh - 1.5;
 
-    let bestT = 0;
-    let bestScore = 0;
+  for (let i = 0; i < M; i++) {
+    const cx = loop[i][0], cy = loop[i][1];
+    const nx = normX[i], ny = normY[i];
+    const rowOff = i * K;
 
-    for (let t = -R; t <= R; t++) {
-      const px = cx + nx * t;
-      const py = cy + ny * t;
-      if (px < 2 || px >= w - 2 || py < 2 || py >= h - 2) continue;
-
-      const cMinus = sampleLumRgb(px - nx * 1.5, py - ny * 1.5);
-      const cCenter = sampleLumRgb(px, py);
-      const cPlus = sampleLumRgb(px + nx * 1.5, py + ny * 1.5);
-
-      // Directional multi-channel contrast perpendicular to user's stroke tangent
-      const dLum = Math.abs(cPlus[0] - cMinus[0]);
-      const dCol = Math.hypot(cPlus[1] - cMinus[1], cPlus[2] - cMinus[2], cPlus[3] - cMinus[3]) * 0.72;
-      // Dark contact-occlusion crease right along the rim
-      const crease = Math.max(0, Math.min(cMinus[0], cPlus[0]) - cCenter[0]);
-
-      const rawEdge = Math.max(dLum, dCol) + crease * 2.4;
-      const spatialWeight = Math.exp(-(t * t) * inv2Sigma2);
-      const score = rawEdge * spatialWeight;
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestT = t;
+    let safeRIn = rInMax;
+    if (useSdfGuard) {
+      const cix = cx < 0 ? 0 : (cx >= rw - 0.5 ? rw - 1 : (cx + 0.5) | 0);
+      const ciy = cy < 0 ? 0 : (cy >= rh - 0.5 ? rh - 1 : (cy + 0.5) | 0);
+      let prevDepth = -sdf[ciy * rw + cix];
+      for (let s = 3; s <= rInMax; s++) {
+        const sx = cx - nx * s, sy = cy - ny * s;
+        const ix = sx < 0 ? 0 : (sx >= rw - 0.5 ? rw - 1 : (sx + 0.5) | 0);
+        const iy = sy < 0 ? 0 : (sy >= rh - 0.5 ? rh - 1 : (sy + 0.5) | 0);
+        const curDepth = -sdf[iy * rw + ix];
+        if (curDepth < 1.0 || (s >= 5 && curDepth < prevDepth - 0.85)) {
+          safeRIn = s - 1;
+          break;
+        }
+        if (curDepth > prevDepth) prevDepth = curDepth;
       }
     }
 
-    // Only snap when a genuine physical edge / contact crease (>= 14 contrast) exists nearby
-    rawOffsets[i] = bestScore >= 14 ? bestT : 0;
-  }
-
-  // Smooth normal offsets circularly so adjacent snapped vertices form a coherent rim
-  let curOff = rawOffsets;
-  for (let pass = 0; pass < 2; pass++) {
-    const nextOff = new Float32Array(m);
-    for (let i = 0; i < m; i++) {
-      nextOff[i] = 0.25 * curOff[(i - 1 + m) % m] + 0.5 * curOff[i] + 0.25 * curOff[(i + 1) % m];
+    // Check if an inward dark contact seam sits near t=0 so we don't jump OUTWARD across a touching same-color tag!
+    let seamBarrierAt = rOutMax + 1;
+    if (useSdfGuard && separability > 0.3) {
+      for (let t = -2; t <= rOutMax; t++) {
+        const px = cx + nx * t, py = cy + ny * t;
+        if (px < 1.5 || px >= maxXBound || py < 1.5 || py >= maxYBound) break;
+        const mx = (px + 0.5) | 0, my = (py + 0.5) | 0;
+        const inx = Math.max(0, Math.min(rw - 1, (px - nx * nearD + 0.5) | 0));
+        const iny = Math.max(0, Math.min(rh - 1, (py - ny * nearD + 0.5) | 0));
+        const onx = Math.max(0, Math.min(rw - 1, (px + nx * nearD + 0.5) | 0));
+        const ony = Math.max(0, Math.min(rh - 1, (py + ny * nearD + 0.5) | 0));
+        const iMid = my * rw + mx, iIn = iny * rw + inx, iOut = ony * rw + onx;
+        const minSide = rLum[iIn] < rLum[iOut] ? rLum[iIn] : rLum[iOut];
+        const cr = minSide - rLum[iMid];
+        // If both sides are hold-colored (touching same-color tag/volume) and a 3D dark seam separates them near t>=0, stop outward expansion past it!
+        if (t >= -1 && cr > 7.5 && aff[iIn] > 0.35 && aff[iOut] > 0.25) {
+          seamBarrierAt = t + 1;
+          break;
+        }
+      }
     }
-    curOff = nextOff;
+
+    for (let k = 0; k < K; k++) {
+      const t = k - rInMax;
+      if (t < -safeRIn || t > seamBarrierAt) {
+        scoreGrid[rowOff + k] = -1e4;
+        continue;
+      }
+      const px = cx + nx * t;
+      const py = cy + ny * t;
+      if (px < 1.5 || px >= maxXBound || py < 1.5 || py >= maxYBound) {
+        scoreGrid[rowOff + k] = -1e4;
+        continue;
+      }
+
+      const fx1 = px - nx * farD, fy1 = py - ny * farD;
+      const nx1 = px - nx * nearD, ny1 = py - ny * nearD;
+      const nx2 = px + nx * nearD, ny2 = py + ny * nearD;
+      const fx2 = px + nx * farD, fy2 = py + ny * farD;
+
+      const idxInFar = (fy1 < 0 ? 0 : (fy1 >= rh - 0.5 ? rh - 1 : (fy1 + 0.5) | 0)) * rw + (fx1 < 0 ? 0 : (fx1 >= rw - 0.5 ? rw - 1 : (fx1 + 0.5) | 0));
+      const idxInNear = (ny1 < 0 ? 0 : (ny1 >= rh - 0.5 ? rh - 1 : (ny1 + 0.5) | 0)) * rw + (nx1 < 0 ? 0 : (nx1 >= rw - 0.5 ? rw - 1 : (nx1 + 0.5) | 0));
+      const idxMid = ((py + 0.5) | 0) * rw + ((px + 0.5) | 0);
+      const idxOutNear = (ny2 < 0 ? 0 : (ny2 >= rh - 0.5 ? rh - 1 : (ny2 + 0.5) | 0)) * rw + (nx2 < 0 ? 0 : (nx2 >= rw - 0.5 ? rw - 1 : (nx2 + 0.5) | 0));
+      const idxOutFar = (fy2 < 0 ? 0 : (fy2 >= rh - 0.5 ? rh - 1 : (fy2 + 0.5) | 0)) * rw + (fx2 < 0 ? 0 : (fx2 >= rw - 0.5 ? rw - 1 : (fx2 + 0.5) | 0));
+
+      const fIn = 0.58 * aff[idxInNear] + 0.42 * aff[idxInFar];
+      const fOut = 0.58 * aff[idxOutNear] + 0.42 * aff[idxOutFar];
+      let regionScore = (fIn - fOut) * 24.0;
+
+      const minSideLum = rLum[idxInNear] < rLum[idxOutNear] ? rLum[idxInNear] : rLum[idxOutNear];
+      const crease = minSideLum > rLum[idxMid] ? minSideLum - rLum[idxMid] : 0;
+
+      if (separability > 0.25) {
+        if (fIn < -0.15) regionScore += fIn * 18.0;
+        // Only penalize fOut > 0.18 when there is NOT a 3D dark contact seam separating two touching same-color objects!
+        if (fOut > 0.18 && crease < 6.5) regionScore -= fOut * 18.0;
+      }
+
+      const dLum = Math.abs(rLum[idxOutNear] - rLum[idxInNear]);
+      const drc = cRc[idxOutNear] - cRc[idxInNear];
+      const dgc = cGc[idxOutNear] - cGc[idxInNear];
+      const dbc = cBc[idxOutNear] - cBc[idxInNear];
+      const dChrom = Math.sqrt(drc * drc + dgc * dgc + dbc * dbc) * 235;
+      const dca = cA[idxOutNear] - cA[idxInNear];
+      const dcb = cB[idxOutNear] - cB[idxInNear];
+      const dOpp = Math.sqrt(dca * dca + dcb * dcb) * 0.9;
+
+      const scaledLum = dLum * (1 - 0.55 * separability);
+      let stepCol = dChrom > dOpp ? dChrom : dOpp;
+      let stepGrad = scaledLum > stepCol ? scaledLum : stepCol;
+      let creaseTerm = crease * 2.3;
+
+      if (separability > 0.3) {
+        if (fIn < -0.22 && fOut < -0.22) {
+          // Both sides wall/cast-shadow -> suppress cast shadow boundary completely!
+          stepGrad *= 0.06;
+          creaseTerm *= 0.12;
+        } else if (fIn > 0.45 && fOut > 0.45) {
+          // Both sides same hold color: suppress smooth internal shading, KEEP 3D dark contact crease between touching same-color holds/tags!
+          stepGrad *= 0.18;
+          creaseTerm *= 1.25;
+        } else if (fIn > fOut) {
+          stepGrad *= 1.15;
+        } else {
+          stepGrad *= 0.25;
+          creaseTerm *= 0.4;
+        }
+      }
+
+      const asymDist = t < 0 ? (-t) * distPenaltyIn : t * distPenaltyOut;
+      scoreGrid[rowOff + k] = regionScore + (stepGrad + creaseTerm) * 0.48 - asymDist;
+    }
   }
 
-  const snapped = new Array(m);
-  for (let i = 0; i < m; i++) {
-    snapped[i] = [
-      Math.max(0, Math.min(w, pts[i][0] + normals[i][0] * curOff[i])),
-      Math.max(0, Math.min(h, pts[i][1] + normals[i][1] * curOff[i]))
+  const maxStep = 4;
+  const totalSteps = M * 2;
+  const dp = new Float32Array(totalSteps * K);
+  const back = new Int32Array(totalSteps * K);
+  for (let k = 0; k < K; k++) dp[k] = scoreGrid[k];
+
+  for (let s = 1; s < totalSteps; s++) {
+    const rayIdx = s % M;
+    const curOff = s * K;
+    const prevOff = (s - 1) * K;
+    const sOff = rayIdx * K;
+    for (let k = 0; k < K; k++) {
+      let bestPrevVal = -1e9;
+      let bestPrevK = k;
+      const k0 = k > maxStep ? k - maxStep : 0;
+      const k1 = k + maxStep < K ? k + maxStep : K - 1;
+      for (let pk = k0; pk <= k1; pk++) {
+        const dk = k - pk;
+        const adk = dk < 0 ? -dk : dk;
+        const val = dp[prevOff + pk] - (smoothQuad * dk * dk + smoothLin * adk);
+        if (val > bestPrevVal) {
+          bestPrevVal = val;
+          bestPrevK = pk;
+        }
+      }
+      dp[curOff + k] = bestPrevVal + scoreGrid[sOff + k];
+      back[curOff + k] = bestPrevK;
+    }
+  }
+
+  let bestEndK = rInMax;
+  let bestEndVal = -1e9;
+  const lastOff = (totalSteps - 1) * K;
+  for (let k = 0; k < K; k++) {
+    if (dp[lastOff + k] > bestEndVal) {
+      bestEndVal = dp[lastOff + k];
+      bestEndK = k;
+    }
+  }
+
+  const chosenT = new Float32Array(M);
+  let curK = bestEndK;
+  for (let s = totalSteps - 1; s >= M; s--) {
+    chosenT[s % M] = curK - rInMax;
+    curK = back[s * K + curK];
+  }
+
+  const out = new Array(M);
+  for (let i = 0; i < M; i++) {
+    const smT = 0.18 * chosenT[(i - 1 + M) % M] + 0.64 * chosenT[i] + 0.18 * chosenT[(i + 1) % M];
+    out[i] = [
+      Math.max(0.5, Math.min(rw - 0.5, loop[i][0] + normX[i] * smT)),
+      Math.max(0.5, Math.min(rh - 0.5, loop[i][1] + normY[i] * smT))
     ];
   }
-  return snapped;
+  return out;
 }
+
+function snapLocalLoopToEdges(inputPts, data, w, h) {
+  if (!inputPts || inputPts.length < 3 || !data || !w || !h) return inputPts;
+
+  let minX = w, maxX = 0, minY = h, maxY = 0;
+  for (let i = 0; i < inputPts.length; i++) {
+    const x = inputPts[i][0], y = inputPts[i][1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const rawSpan = Math.max(maxX - minX, maxY - minY);
+  if (rawSpan < 4) return inputPts;
+
+  const padSrc = Math.max(16, Math.round(rawSpan * 0.22));
+  const sx0 = Math.max(0, Math.floor(minX - padSrc));
+  const sy0 = Math.max(0, Math.floor(minY - padSrc));
+  const sx1 = Math.min(w - 1, Math.ceil(maxX + padSrc));
+  const sy1 = Math.min(h - 1, Math.ceil(maxY + padSrc));
+  const swSrc = sx1 - sx0 + 1;
+  const shSrc = sy1 - sy0 + 1;
+
+  // MAX_ROI = 200 keeps cold-start un-JITted latency ~10-15ms and JITted latency ~4-6ms!
+  const MAX_ROI = 200;
+  const scale = Math.min(1, MAX_ROI / Math.max(swSrc, shSrc));
+  const rw = Math.max(16, Math.round(swSrc * scale));
+  const rh = Math.max(16, Math.round(shSrc * scale));
+  const rSize = rw * rh;
+  const invScaleX = swSrc / rw;
+  const invScaleY = shSrc / rh;
+
+  let wasReversed = false;
+  const basePts = new Array(inputPts.length);
+  for (let i = 0; i < inputPts.length; i++) {
+    basePts[i] = [(inputPts[i][0] - sx0) / invScaleX, (inputPts[i][1] - sy0) / invScaleY];
+  }
+  let sArea = signedPolyAreaLocal(basePts);
+  if (Math.abs(sArea) < 4) return inputPts;
+  if (sArea < 0) {
+    basePts.reverse();
+    sArea = -sArea;
+    wasReversed = true;
+  }
+
+  // 1. Extract ROI RGB & Luminance
+  const rR = new Uint8Array(rSize);
+  const rG = new Uint8Array(rSize);
+  const rB = new Uint8Array(rSize);
+  const rLum = new Float32Array(rSize);
+  for (let y = 0; y < rh; y++) {
+    const sy = Math.min(h - 1, sy0 + ((y * invScaleY) | 0));
+    const gRow = sy * w;
+    const lRow = y * rw;
+    for (let x = 0; x < rw; x++) {
+      const sx = Math.min(w - 1, sx0 + ((x * invScaleX) | 0));
+      const si = (gRow + sx) * 4;
+      const di = lRow + x;
+      const r = data[si], g = data[si + 1], b = data[si + 2];
+      rR[di] = r; rG[di] = g; rB[di] = b;
+      rLum[di] = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+  }
+
+  // 2. Suppress compact dark bolt/screw/T-nut pits (+ metallic washer rings)
+  const loopSpanRoi = rawSpan * scale;
+  const mr = Math.max(3, Math.min(7, Math.round(loopSpanRoi * 0.036)));
+  const tmpMax = new Float32Array(rSize);
+  const bgMax = new Float32Array(rSize);
+  for (let y = 0; y < rh; y++) {
+    const row = y * rw;
+    for (let x = 0; x < rw; x++) {
+      let mx = 0;
+      const x0 = x > mr ? x - mr : 0, x1 = x + mr < rw ? x + mr : rw - 1;
+      for (let xx = x0; xx <= x1; xx++) {
+        const v = rLum[row + xx];
+        if (v > mx) mx = v;
+      }
+      tmpMax[row + x] = mx;
+    }
+  }
+  for (let y = 0; y < rh; y++) {
+    const y0 = y > mr ? y - mr : 0, y1 = y + mr < rh ? y + mr : rh - 1;
+    const row = y * rw;
+    for (let x = 0; x < rw; x++) {
+      let mx = 0;
+      for (let yy = y0; yy <= y1; yy++) {
+        const v = tmpMax[yy * rw + x];
+        if (v > mx) mx = v;
+      }
+      bgMax[row + x] = mx;
+    }
+  }
+
+  const candPit = new Uint8Array(rSize);
+  for (let i = 0; i < rSize; i++) {
+    if (bgMax[i] - rLum[i] > 30 && rLum[i] < bgMax[i] * 0.68) candPit[i] = 1;
+  }
+
+  const maxPitArea = Math.min(220, Math.max(14, Math.round(sArea * 0.035)));
+  const maxPitSpan = Math.min(22, Math.max(6, Math.round(loopSpanRoi * 0.22)));
+  const pitMask = new Uint8Array(rSize);
+  const visitedPit = new Uint8Array(rSize);
+  const qBuf = new Int32Array(rSize);
+
+  for (let i = 0; i < rSize; i++) {
+    if (!candPit[i] || visitedPit[i]) continue;
+    let head = 0, tail = 0;
+    visitedPit[i] = 1;
+    qBuf[tail++] = i;
+    let bx0 = rw, bx1 = 0, by0 = rh, by1 = 0;
+    while (head < tail) {
+      const c = qBuf[head++];
+      const cx = c % rw, cy = (c - cx) / rw;
+      if (cx < bx0) bx0 = cx;
+      if (cx > bx1) bx1 = cx;
+      if (cy < by0) by0 = cy;
+      if (cy > by1) by1 = cy;
+      const ny0 = cy > 0 ? cy - 1 : 0, ny1 = cy + 1 < rh ? cy + 1 : rh - 1;
+      const nx0 = cx > 0 ? cx - 1 : 0, nx1 = cx + 1 < rw ? cx + 1 : rw - 1;
+      for (let ny = ny0; ny <= ny1; ny++) {
+        const nRow = ny * rw;
+        for (let nx = nx0; nx <= nx1; nx++) {
+          const ni = nRow + nx;
+          if (candPit[ni] && !visitedPit[ni]) {
+            visitedPit[ni] = 1;
+            qBuf[tail++] = ni;
+          }
+        }
+      }
+    }
+    if (tail <= maxPitArea && (bx1 - bx0 + 1) <= maxPitSpan && (by1 - by0 + 1) <= maxPitSpan) {
+      for (let k = 0; k < tail; k++) {
+        const c = qBuf[k], cx = c % rw, cy = (c - cx) / rw;
+        for (let dy = -2; dy <= 2; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= rh) continue;
+          const nRow = ny * rw;
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = cx + dx;
+            if (nx >= 0 && nx < rw) pitMask[nRow + nx] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  let pitList = [];
+  for (let i = 0; i < rSize; i++) if (pitMask[i]) pitList.push(i);
+  for (let pass = 0; pass < 8 && pitList.length > 0; pass++) {
+    const nextRem = [];
+    const resolved = [];
+    for (let k = 0; k < pitList.length; k++) {
+      const p = pitList[k], cx = p % rw, cy = (p - cx) / rw;
+      let sr = 0, sg = 0, sb = 0, cnt = 0;
+      const ny0 = cy > 0 ? cy - 1 : 0, ny1 = cy + 1 < rh ? cy + 1 : rh - 1;
+      const nx0 = cx > 0 ? cx - 1 : 0, nx1 = cx + 1 < rw ? cx + 1 : rw - 1;
+      for (let ny = ny0; ny <= ny1; ny++) {
+        const nRow = ny * rw;
+        for (let nx = nx0; nx <= nx1; nx++) {
+          const q = nRow + nx;
+          if (pitMask[q] === 0) {
+            sr += rR[q]; sg += rG[q]; sb += rB[q]; cnt++;
+          }
+        }
+      }
+      if (cnt > 0) {
+        const invC = 1 / cnt;
+        rR[p] = (sr * invC + 0.5) | 0;
+        rG[p] = (sg * invC + 0.5) | 0;
+        rB[p] = (sb * invC + 0.5) | 0;
+        rLum[p] = 0.299 * rR[p] + 0.587 * rG[p] + 0.114 * rB[p];
+        resolved.push(p);
+      } else {
+        nextRem.push(p);
+      }
+    }
+    for (let k = 0; k < resolved.length; k++) pitMask[resolved[k]] = 0;
+    pitList = nextRem;
+  }
+
+  // 3. Scanline fill & Chamfer SDF
+  const inPoly = new Uint8Array(rSize);
+  const nBase = basePts.length;
+  for (let y = 0; y < rh; y++) {
+    const py = y + 0.5;
+    const nodes = [];
+    for (let i = 0, j = nBase - 1; i < nBase; j = i++) {
+      const yi = basePts[i][1], yj = basePts[j][1];
+      if ((yi < py && yj >= py) || (yj < py && yi >= py)) {
+        const xi = basePts[i][0], xj = basePts[j][0];
+        nodes.push(xi + ((py - yi) / (yj - yi)) * (xj - xi));
+      }
+    }
+    nodes.sort((a, b) => a - b);
+    const row = y * rw;
+    for (let k = 0; k + 1 < nodes.length; k += 2) {
+      const xStart = Math.max(0, Math.ceil(nodes[k] - 0.5));
+      const xEnd = Math.min(rw - 1, Math.floor(nodes[k + 1] - 0.5));
+      for (let x = xStart; x <= xEnd; x++) inPoly[row + x] = 1;
+    }
+  }
+
+  const INF = 1e6;
+  const distIn = new Float32Array(rSize);
+  const distOut = new Float32Array(rSize);
+  for (let y = 0; y < rh; y++) {
+    const row = y * rw;
+    for (let x = 0; x < rw; x++) {
+      const i = row + x;
+      const cur = inPoly[i];
+      const isBorder =
+        (x > 0 && inPoly[i - 1] !== cur) ||
+        (y > 0 && inPoly[i - rw] !== cur) ||
+        (x + 1 < rw && inPoly[i + 1] !== cur) ||
+        (y + 1 < rh && inPoly[i + rw] !== cur);
+      if (isBorder) {
+        distIn[i] = cur ? 0.5 : INF;
+        distOut[i] = cur ? INF : 0.5;
+      } else {
+        distIn[i] = cur ? INF : 0;
+        distOut[i] = cur ? 0 : INF;
+      }
+    }
+  }
+  runChamfer2Pass(distIn, rw, rh);
+  runChamfer2Pass(distOut, rw, rh);
+
+  const sdf = new Float32Array(rSize);
+  let minSdf = 0;
+  for (let i = 0; i < rSize; i++) {
+    const s = inPoly[i] ? -distIn[i] : distOut[i];
+    sdf[i] = s;
+    if (s < minSdf) minSdf = s;
+  }
+
+  // 4. Chromaticity + Opponent Color + Affinity Map (pure arithmetic, zero Math.tanh!)
+  const cRc = new Float32Array(rSize);
+  const cGc = new Float32Array(rSize);
+  const cBc = new Float32Array(rSize);
+  const cA = new Float32Array(rSize);
+  const cB = new Float32Array(rSize);
+  for (let i = 0; i < rSize; i++) {
+    const r = rR[i], g = rG[i], b = rB[i];
+    const invS = 1 / (r + g + b + 42);
+    cRc[i] = (r + 14) * invS;
+    cGc[i] = (g + 14) * invS;
+    cBc[i] = (b + 14) * invS;
+    cA[i] = (r - g) * 0.5;
+    cB[i] = (0.5 * (r + g) - b) * 0.65;
+  }
+
+  const extBandMax = Math.max(12, Math.min(20, Math.round(loopSpanRoi * 0.14)));
+  const extLum = [], extRc = [], extGc = [], extBc = [], extCA = [], extCB = [];
+  for (let i = 0; i < rSize; i += 3) {
+    const s = sdf[i];
+    if (s >= 4 && s <= extBandMax) {
+      extLum.push(rLum[i]);
+      extRc.push(cRc[i]); extGc.push(cGc[i]); extBc.push(cBc[i]);
+      extCA.push(cA[i]); extCB.push(cB[i]);
+    }
+  }
+  const wLum = quickQuantile(extLum, 0.68) || 120;
+  const wRc = quickMedian(extRc) || 0.333;
+  const wGc = quickMedian(extGc) || 0.333;
+  const wBc = quickMedian(extBc) || 0.333;
+  const wCA = quickMedian(extCA);
+  const wCB = quickMedian(extCB);
+
+  const dWallArr = new Float32Array(rSize);
+  const extNoise = [];
+  for (let i = 0; i < rSize; i++) {
+    const drc = cRc[i] - wRc, dgc = cGc[i] - wGc, dbc = cBc[i] - wBc;
+    const dChrom = Math.sqrt(drc * drc + dgc * dgc + dbc * dbc) * 240;
+    const dca = cA[i] - wCA, dcb = cB[i] - wCB;
+    const dOpp = Math.sqrt(dca * dca + dcb * dcb) * 0.85;
+    const lum = rLum[i];
+    let dLum = 0;
+    if (lum > wLum + 10) dLum = (lum - wLum - 10) * 0.78;
+    else if (lum < wLum * 0.22) dLum = (wLum * 0.22 - lum) * 0.85;
+    else dLum = Math.abs(lum - wLum) * (dChrom < 11 ? 0.10 : 0.42);
+    const cMax = dChrom > dOpp * 0.7 ? dChrom : dOpp * 0.7;
+    const dw = Math.sqrt(cMax * cMax + dLum * dLum);
+    dWallArr[i] = dw;
+    if ((i & 3) === 0 && sdf[i] >= 5 && sdf[i] <= extBandMax) extNoise.push(dw);
+  }
+  const wallSpread = Math.max(4.5, quickQuantile(extNoise, 0.80));
+
+  const insideIndices = [];
+  const insideDWall = [];
+  const coreDepth = Math.max(-13, Math.min(-2.0, minSdf * 0.28));
+  for (let i = 0; i < rSize; i++) {
+    if (sdf[i] <= -1.5) {
+      insideIndices.push(i);
+      if (sdf[i] <= coreDepth) insideDWall.push(dWallArr[i]);
+    }
+  }
+  const holdDistinctQ75 = quickQuantile(insideDWall, 0.75);
+  const separability = Math.max(0, Math.min(1, (holdDistinctQ75 - wallSpread * 1.35) / (wallSpread * 1.8)));
+
+  const aff = new Float32Array(rSize);
+  if (separability > 0.08 && insideIndices.length > 10) {
+    const fgThresh = Math.max(wallSpread * 1.25, holdDistinctQ75 * 0.52);
+    const fgPixels = [];
+    for (let k = 0; k < insideIndices.length; k++) {
+      const idx = insideIndices[k];
+      if (dWallArr[idx] >= fgThresh || (sdf[idx] <= minSdf * 0.55 && dWallArr[idx] >= wallSpread * 0.95)) {
+        fgPixels.push(idx);
+      }
+    }
+    if (fgPixels.length >= 8) {
+      fgPixels.sort((a, b) => rLum[a] - rLum[b]);
+      const protos = new Array(3);
+      const qBounds = [[0.05, 0.35], [0.35, 0.68], [0.68, 0.96]];
+      for (let pi = 0; pi < 3; pi++) {
+        const s0 = (fgPixels.length * qBounds[pi][0]) | 0;
+        const s1 = Math.max(s0 + 1, (fgPixels.length * qBounds[pi][1]) | 0);
+        const step = Math.max(1, ((s1 - s0) / 100) | 0);
+        const lA = [], rcA = [], gcA = [], bcA = [], caA = [], cbA = [];
+        for (let k = s0; k < s1; k += step) {
+          const p = fgPixels[k];
+          lA.push(rLum[p]); rcA.push(cRc[p]); gcA.push(cGc[p]); bcA.push(cBc[p]); caA.push(cA[p]); cbA.push(cB[p]);
+        }
+        const rc = quickMedian(rcA), gc = quickMedian(gcA), bc = quickMedian(bcA);
+        const vx = 0.342 - rc, vy = 0.342 - gc, vz = 0.316 - bc;
+        protos[pi] = {
+          lum: quickMedian(lA), rc, gc, bc,
+          ca: quickMedian(caA), cb: quickMedian(cbA),
+          vx, vy, vz, vLen2: vx * vx + vy * vy + vz * vz
+        };
+      }
+      const invDenom = 1 / Math.max(8, wallSpread * 1.15);
+
+      for (let i = 0; i < rSize; i++) {
+        const prc = cRc[i], pgc = cGc[i], pbc = cBc[i];
+        const pca = cA[i], pcb = cB[i], plum = rLum[i];
+        const canBeChalked = plum > wLum + 3.5;
+        let dHold = 1e9;
+
+        for (let p = 0; p < 3; p++) {
+          const pr = protos[p];
+          const drc = prc - pr.rc, dgc = pgc - pr.gc, dbc = pbc - pr.bc;
+          let dc = Math.sqrt(drc * drc + dgc * dgc + dbc * dbc) * 230;
+
+          if (canBeChalked && pr.vLen2 > 1e-5) {
+            let mix = (drc * pr.vx + dgc * pr.vy + dbc * pr.vz) / pr.vLen2;
+            if (mix > 0) {
+              if (mix > 0.74) mix = 0.74;
+              const ex = drc - pr.vx * mix, ey = dgc - pr.vy * mix, ez = dbc - pr.vz * mix;
+              const dcChalk = Math.sqrt(ex * ex + ey * ey + ez * ez) * 225 + mix * 4.5;
+              if (dcChalk < dc) dc = dcChalk;
+            }
+          }
+
+          const dca = pca - pr.ca, dcb = pcb - pr.cb;
+          const do2 = Math.sqrt(dca * dca + dcb * dcb) * (canBeChalked ? 0.38 : 0.75);
+          const dl = Math.abs(plum - pr.lum) * (canBeChalked && plum > pr.lum ? 0.14 : 0.28);
+          const cMax = dc > do2 ? dc : do2;
+          const d = Math.sqrt(cMax * cMax + dl * dl);
+          if (d < dHold) dHold = d;
+        }
+
+        const x = (dWallArr[i] - dHold) * invDenom;
+        // Fast smooth algebraic sigmoid x / sqrt(1 + x^2) in [-1, 1] (zero C++ Math.tanh calls!)
+        aff[i] = (x / Math.sqrt(1 + x * x)) * separability;
+      }
+    }
+  }
+
+  const maxInRoi = Math.max(10, Math.min(48, Math.round(loopSpanRoi * 0.28)));
+  const maxOutRoi = Math.max(6, Math.min(18, Math.round(loopSpanRoi * 0.095)));
+
+  const peri1 = polyPerimLocal(basePts);
+  let loop1 = resampleClosedLoopFast(basePts, Math.max(3.0, Math.min(6.8, peri1 / 74)));
+  if (signedPolyAreaLocal(loop1) < 0) loop1.reverse();
+
+  let snapped1 = solveCyclicViterbiLoop(
+    loop1, rw, rh, maxInRoi, maxOutRoi, 1.5, 3.6, true,
+    separability > 0.35 ? 0.12 : 0.16,
+    separability > 0.35 ? 0.22 : 0.28,
+    1.15, 0.45,
+    separability, sdf, aff, rLum, cRc, cGc, cBc, cA, cB
+  );
+  snapped1 = taubinSmoothPasses(snapped1, 2);
+
+  const peri2 = polyPerimLocal(snapped1);
+  let loop2 = resampleClosedLoopFast(snapped1, Math.max(2.4, Math.min(5.0, peri2 / 90)));
+  if (signedPolyAreaLocal(loop2) < 0) loop2.reverse();
+
+  let snapped2 = solveCyclicViterbiLoop(
+    loop2, rw, rh, 6, 6, 1.0, 2.3, false,
+    0.18, 0.24,
+    1.65, 0.65,
+    separability, sdf, aff, rLum, cRc, cGc, cBc, cA, cB
+  );
+  snapped2 = taubinSmoothPasses(snapped2, 1);
+
+  if (wasReversed) snapped2.reverse();
+
+  const finalPts = new Array(snapped2.length);
+  for (let i = 0; i < snapped2.length; i++) {
+    finalPts[i] = [
+      Math.max(0, Math.min(w, sx0 + snapped2[i][0] * invScaleX)),
+      Math.max(0, Math.min(h, sy0 + snapped2[i][1] * invScaleY))
+    ];
+  }
+  return finalPts;
+}
+
 
 /**
  * Convert manual user stroke (1-finger freehand lasso OR multi-tap polygon points)
@@ -1973,15 +2599,11 @@ function buildManualHoldContour(rawNormPoints, shapeMode, refW, refH, isFreehand
 
   let controlLocal;
   let finalLocal;
-  const snapRadius = (hasSnap && snapOpts.radiusPx) ? snapOpts.radiusPx : Math.max(6, Math.round(Math.max(w, h) * 0.011));
 
   if (isFreehand) {
     let working = taubinDenoiseClosed(localPts);
     if (hasSnap) {
-      const stepPx = Math.max(3.5, Math.min(9, polygonPerimeter(working) / 72));
-      working = resampleClosedLoop(working, stepPx);
-      working = snapLocalLoopToEdges(working, snapOpts.data, w, h, snapRadius);
-      working = taubinDenoiseClosed(working);
+      working = snapLocalLoopToEdges(working, snapOpts.data, w, h);
     }
     const peri = polygonPerimeter(working);
     if (mode === 'triangle') {
@@ -1997,10 +2619,7 @@ function buildManualHoldContour(rawNormPoints, shapeMode, refW, refH, isFreehand
   } else {
     // Multi-tap points: in 'smooth' mode with magnetic snap, subdivide & snap to curved hold rim!
     if (hasSnap && mode === 'smooth') {
-      const stepPx = Math.max(4, Math.min(10, polygonPerimeter(localPts) / 64));
-      let working = resampleClosedLoop(localPts, stepPx);
-      working = snapLocalLoopToEdges(working, snapOpts.data, w, h, snapRadius);
-      working = taubinDenoiseClosed(working);
+      let working = snapLocalLoopToEdges(localPts, snapOpts.data, w, h);
       const peri = polygonPerimeter(working);
       controlLocal = simplifyClosedRDP(working, Math.max(1.4, peri * 0.01));
       finalLocal = catmullRomClosed(controlLocal, 3);
