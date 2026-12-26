@@ -3,6 +3,7 @@ const routesData = require('../../utils/boulder3d/routes-data');
 const { BoulderPhysics } = require('../../utils/boulder3d/physics');
 const { BoulderRenderer } = require('../../utils/boulder3d/renderer');
 const audio = require('../../utils/audio');
+const storage = require('../../utils/storage');
 
 function computeCapsuleSafeArea() {
   let topSafePx = 44;
@@ -34,6 +35,13 @@ Page({
     mode: 'trial', // 'trial' 试线模式（无耐力条与重心稳定值） | 'real' 实攀模式
     hudStamina: 100,
     hudStability: 95,
+    showForceVectors: true,
+    limbForces: {
+      LH: { kg: 0, level: 'safe' },
+      RH: { kg: 0, level: 'safe' },
+      LF: { kg: 0, level: 'safe' },
+      RF: { kg: 0, level: 'safe' }
+    },
 
     routeList: [],
     routeIndex: 0,
@@ -48,7 +56,6 @@ Page({
     selectedHold: null,
     selectedSpotId: '',
     selectedGripId: 'half',
-    moveEval: { reachable: true, reason: '', matchLabel: '', matchScore: 1 },
     actionBtnText: '抓点',
 
     cogSyncToken: 0,
@@ -100,11 +107,17 @@ Page({
   _renderUiState: {
     activeLimb: 'RH',
     selectedHoldId: '',
-    selectedSpotId: ''
+    selectedSpotId: '',
+    showForceVectors: true
   },
+  _bodyWeightKg: 65,
+  _lastForceSig: '',
 
   onLoad(options) {
     const safe = computeCapsuleSafeArea();
+    const prof = storage.getProfile ? storage.getProfile() : null;
+    const wVal = prof && parseFloat(prof.weight);
+    this._bodyWeightKg = (!Number.isNaN(wVal) && wVal >= 30 && wVal <= 150) ? wVal : 65;
     this._routes = routesData.buildAllRoutes();
     this._physics = new BoulderPhysics();
 
@@ -327,17 +340,47 @@ Page({
       }
     }
 
-    if (this.data.mode !== 'real') return;
     if (nowMs - this._lastHudSyncMs < 110) return;
     this._lastHudSyncMs = nowMs;
 
-    const nextStam = Math.round(phys.stamina);
-    const nextStab = Math.round(phys.stability);
-    if (nextStam !== this.data.hudStamina || nextStab !== this.data.hudStability) {
-      this.setData({
-        hudStamina: nextStam,
-        hudStability: nextStab
-      });
+    const patch = {};
+    let dirty = false;
+
+    if (this.data.mode === 'real') {
+      const nextStam = Math.round(phys.stamina);
+      const nextStab = Math.round(phys.stability);
+      if (nextStam !== this.data.hudStamina) {
+        patch.hudStamina = nextStam;
+        dirty = true;
+      }
+      if (nextStab !== this.data.hudStability) {
+        patch.hudStability = nextStab;
+        dirty = true;
+      }
+    }
+
+    if (this.data.showForceVectors) {
+      const bw = this._bodyWeightKg || 65;
+      const fmt = (limb) => {
+        const kg = Math.round((limb.currentLoad || 0) * bw);
+        const r = limb.loadRatio || 0;
+        const level = r >= 0.85 ? 'danger' : (r >= 0.55 ? 'warn' : 'safe');
+        return { kg, level };
+      };
+      const lfLH = fmt(phys.limbs.LH);
+      const lfRH = fmt(phys.limbs.RH);
+      const lfLF = fmt(phys.limbs.LF);
+      const lfRF = fmt(phys.limbs.RF);
+      const sig = `${lfLH.kg}${lfLH.level}|${lfRH.kg}${lfRH.level}|${lfLF.kg}${lfLF.level}|${lfRF.kg}${lfRF.level}`;
+      if (sig !== this._lastForceSig) {
+        this._lastForceSig = sig;
+        patch.limbForces = { LH: lfLH, RH: lfRH, LF: lfLF, RF: lfRF };
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      this.setData(patch);
     }
   },
 
@@ -501,8 +544,8 @@ Page({
       return;
     }
 
-    // 若重复轻点同一个已选支点，且当前可达 -> 直接触发抓点，行云流水
-    if (this.data.selectedHold && this.data.selectedHold.id === hitHold.id && this.data.moveEval.reachable) {
+    // 若重复轻点同一个已选支点，直接尝试执行动作（不做前置剧透拦截）
+    if (this.data.selectedHold && this.data.selectedHold.id === hitHold.id) {
       this.confirmLimbMove();
       return;
     }
@@ -560,13 +603,12 @@ Page({
 
   _applyHoldSelection(hold, limbKey, spotId, gripId) {
     const isHand = limbKey === 'LH' || limbKey === 'RH';
-    const moveEval = this._physics.evaluateMove(limbKey, hold.id, spotId, gripId);
     const curLimb = this._physics.limbs[limbKey];
     const isSameSpot = curLimb.holdId === hold.id && curLimb.spotId === spotId;
 
-    let actionBtnText = isHand ? '抓点' : '踩点';
+    let actionBtnText = isHand ? '抓握' : '踩点';
     if (isSameSpot) {
-      actionBtnText = curLimb.grip !== gripId ? (isHand ? '换手型' : '换脚法') : '已抓稳';
+      actionBtnText = curLimb.grip !== gripId ? (isHand ? '换手型' : '换脚法') : '调整';
     }
 
     this._renderUiState.activeLimb = limbKey;
@@ -585,7 +627,6 @@ Page({
       },
       selectedSpotId: spotId,
       selectedGripId: gripId,
-      moveEval,
       actionBtnText
     });
   },
@@ -601,21 +642,6 @@ Page({
   onCogWxsInput(payload) {
     if (!this._physics || !payload) return;
     this._physics.setCogInput(payload.nx || 0, payload.ny || 0);
-    // 若当前正打开某支点面版（例如之前距离略够不着），移动重心后实时更新可达状态（仅当可达布尔值跳变时才刷新一次面板）
-    if (this.data.selectedHold) {
-      const nextEval = this._physics.evaluateMove(
-        this.data.activeLimb,
-        this.data.selectedHold.id,
-        this.data.selectedSpotId,
-        this.data.selectedGripId
-      );
-      if (
-        nextEval.reachable !== this.data.moveEval.reachable ||
-        nextEval.isDyno !== this.data.moveEval.isDyno
-      ) {
-        this.setData({ moveEval: nextEval });
-      }
-    }
   },
 
   resetCogCenter() {
@@ -678,14 +704,18 @@ Page({
 
   confirmLimbMove() {
     if (!this.data.selectedHold || !this._physics) return;
-    const res = this._physics.executeLimbAction(
+    const res = this._physics.attemptLimbAction(
       this.data.activeLimb,
       this.data.selectedHold.id,
       this.data.selectedSpotId,
       this.data.selectedGripId
     );
-    if (!res.ok) {
-      wx.showToast({ title: res.msg || '距离超出触达范围', icon: 'none', duration: 1400 });
+    if (!res.executed) return;
+
+    if (res.outcome === 'missed') {
+      audio.play('rest', true);
+      this._vibrate('medium');
+      wx.showToast({ title: res.msg || '动作扑空', icon: 'none', duration: 1200 });
       return;
     }
 
@@ -852,6 +882,14 @@ Page({
     const labels = ['按键透明度：清透', '按键透明度：轻隐', '按键透明度：高清'];
     this.setData({ uiAlphaLevel: next });
     wx.showToast({ title: labels[next], icon: 'none', duration: 900 });
+  },
+
+  toggleForceVectors() {
+    const next = !this.data.showForceVectors;
+    this._renderUiState.showForceVectors = next;
+    this._lastForceSig = '';
+    this.setData({ showForceVectors: next });
+    wx.showToast({ title: next ? '已开启实时受力矢量' : '已隐藏实时受力矢量', icon: 'none', duration: 900 });
   },
 
   goBack() {

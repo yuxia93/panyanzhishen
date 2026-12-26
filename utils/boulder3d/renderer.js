@@ -412,6 +412,7 @@ class BoulderRenderer {
     this.sphereBuf = uploadStaticMesh(gl, meshes.buildUnitSphereMesh(12, 16));
     this.limbBuf = uploadStaticMesh(gl, meshes.buildUnitLimbMesh(12, 4, 0.78));
     this.torusBuf = uploadStaticMesh(gl, meshes.buildUnitTorusMesh(26, 8, 0.14));
+    this.coneBuf = uploadStaticMesh(gl, meshes.buildUnitConeMesh(12));
   }
 
   resize(width, height, dpr) {
@@ -535,11 +536,6 @@ class BoulderRenderer {
       let highlight = 0.0;
       if (h.id === selectedHoldId) {
         highlight = 1.0;
-      } else if (activeLimb) {
-        const root = physics.getLimbRootJoint(activeLimb);
-        const d = Math.hypot(h.hitX - root[0], h.hitY - root[1], h.hitZ - root[2]);
-        const lim = (activeLimb === 'LH' || activeLimb === 'RH') ? 0.94 : 1.06;
-        if (d <= lim) highlight = 0.32;
       }
 
       const roleFlag = h.role === 'top' ? 2.0 : (h.role === 'start' ? 1.0 : 0.0);
@@ -653,91 +649,130 @@ class BoulderRenderer {
       this.tmpMat,
       pose.chest[0], pose.chest[1], pose.chest[2],
       pose.pelvis[0], pose.pelvis[1], pose.pelvis[2],
-      0.145, 0.088
+      0.135, 0.082
     );
     this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
+
+    // 颈部连接段
+    math3d.composeBoneMatrix(
+      this.tmpMat,
+      pose.chest[0], pose.chest[1] + 0.02, pose.chest[2],
+      pose.head[0], pose.head[1] - 0.07, pose.head[2],
+      0.038, 0.038
+    );
+    this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
     // 肩带横梁
     math3d.composeBoneMatrix(
       this.tmpMat,
       pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2],
       pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2],
-      0.056, 0.056
+      0.050, 0.050
     );
     this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
 
-    // 左右上臂 + 前臂
-    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], 0.044, 0.044);
+    // 左右上臂 + 前臂（半径与关节球严密衔接，消除断口）
+    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], 0.042, 0.042);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeBoneMatrix(this.tmpMat, pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], pose.handL[0], pose.handL[1], pose.handL[2], 0.038, 0.038);
+    math3d.composeBoneMatrix(this.tmpMat, pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], pose.handL[0], pose.handL[1], pose.handL[2], 0.036, 0.036);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
-    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], 0.044, 0.044);
+    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], 0.042, 0.042);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeBoneMatrix(this.tmpMat, pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], pose.handR[0], pose.handR[1], pose.handR[2], 0.038, 0.038);
+    math3d.composeBoneMatrix(this.tmpMat, pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], pose.handR[0], pose.handR[1], pose.handR[2], 0.036, 0.036);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
     // 左右大腿(短裤) + 小腿
-    math3d.composeBoneMatrix(this.tmpMat, pose.hipL[0], pose.hipL[1], pose.hipL[2], pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], 0.064, 0.064);
+    math3d.composeBoneMatrix(this.tmpMat, pose.hipL[0], pose.hipL[1], pose.hipL[2], pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], 0.060, 0.060);
     this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
-    math3d.composeBoneMatrix(this.tmpMat, pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], pose.footL[0], pose.footL[1], pose.footL[2], 0.047, 0.047);
+    math3d.composeBoneMatrix(this.tmpMat, pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], pose.footL[0], pose.footL[1], pose.footL[2], 0.044, 0.044);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
-    math3d.composeBoneMatrix(this.tmpMat, pose.hipR[0], pose.hipR[1], pose.hipR[2], pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], 0.064, 0.064);
+    math3d.composeBoneMatrix(this.tmpMat, pose.hipR[0], pose.hipR[1], pose.hipR[2], pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], 0.060, 0.060);
     this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
-    math3d.composeBoneMatrix(this.tmpMat, pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], pose.footR[0], pose.footR[1], pose.footR[2], 0.047, 0.047);
+    math3d.composeBoneMatrix(this.tmpMat, pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], pose.footR[0], pose.footR[1], pose.footR[2], 0.044, 0.044);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
-    // 2. 球形关节、头部、双手、攀岩鞋与腰后镁粉袋
+    // 双脚专业攀岩鞋：鞋尖精准点在支点表面，鞋身向岩壁外侧 (+wn) 延伸，彻底杜绝穿墙穿点！
+    const wn = pose.wallNormal;
+    math3d.composeBoneMatrix(
+      this.tmpMat,
+      pose.footL[0], pose.footL[1], pose.footL[2],
+      pose.footL[0] + wn[0] * 0.125, pose.footL[1] - 0.018, pose.footL[2] + wn[2] * 0.125,
+      0.040, 0.032
+    );
+    this._drawPrim(this.tmpMat, shoeMain[0], shoeMain[1], shoeMain[2], alpha, 0.08);
+
+    math3d.composeBoneMatrix(
+      this.tmpMat,
+      pose.footR[0], pose.footR[1], pose.footR[2],
+      pose.footR[0] + wn[0] * 0.125, pose.footR[1] - 0.018, pose.footR[2] + wn[2] * 0.125,
+      0.040, 0.032
+    );
+    this._drawPrim(this.tmpMat, shoeMain[0], shoeMain[1], shoeMain[2], alpha, 0.08);
+
+    // 2. 球形关节、头部、双手、鞋尖橡胶头与腰后镁粉袋
     this._bindPrimBuffer(this.sphereBuf);
 
     // 骨盆短裤底座
-    math3d.composeTranslationScale(this.tmpMat, pose.pelvis[0], pose.pelvis[1], pose.pelvis[2], 0.135, 0.095, 0.088);
+    math3d.composeTranslationScale(this.tmpMat, pose.pelvis[0], pose.pelvis[1], pose.pelvis[2], 0.130, 0.092, 0.084);
     this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
 
-    // 腰后红色小镁粉袋 (Chalk Bag)
-    const wn = pose.wallNormal;
+    // 腰后红色小镁粉袋（紧贴短裤后腰外侧，与重心环错开不穿模）
     math3d.composeTranslationScale(
       this.tmpMat,
-      pose.pelvis[0] + wn[0] * 0.10,
-      pose.pelvis[1] + 0.01,
-      pose.pelvis[2] + wn[2] * 0.10,
-      0.045, 0.058, 0.045
+      pose.pelvis[0] + wn[0] * 0.125,
+      pose.pelvis[1] - 0.01,
+      pose.pelvis[2] + wn[2] * 0.125,
+      0.042, 0.056, 0.040
     );
     this._drawPrim(this.tmpMat, 0.92, 0.30, 0.28, alpha, 0.12);
 
-    // 头部 + 运动发带/头发顶盖
-    math3d.composeTranslationScale(this.tmpMat, pose.head[0], pose.head[1], pose.head[2], 0.096, 0.108, 0.098);
+    // 头部：干净利落的雕塑头型 + 运动发带（彻底消除之前双球体互穿产生的花斑穿模）
+    math3d.composeTranslationScale(this.tmpMat, pose.head[0], pose.head[1], pose.head[2], 0.092, 0.104, 0.094);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.08);
-    math3d.composeTranslationScale(this.tmpMat, pose.head[0], pose.head[1] + 0.026, pose.head[2] + 0.012, 0.099, 0.088, 0.10);
-    this._drawPrim(this.tmpMat, 0.15, 0.19, 0.24, alpha, 0.05);
 
-    // 肘膝圆滑过渡球
-    math3d.composeTranslationScale(this.tmpMat, pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], 0.039, 0.039, 0.039);
+    // 肩、髋、肘、膝全关节包覆球，无缝衔接
+    math3d.composeTranslationScale(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], 0.052, 0.052, 0.052);
+    this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
+    math3d.composeTranslationScale(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], 0.052, 0.052, 0.052);
+    this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
+    math3d.composeTranslationScale(this.tmpMat, pose.hipL[0], pose.hipL[1], pose.hipL[2], 0.064, 0.064, 0.064);
+    this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
+    math3d.composeTranslationScale(this.tmpMat, pose.hipR[0], pose.hipR[1], pose.hipR[2], 0.064, 0.064, 0.064);
+    this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
+
+    math3d.composeTranslationScale(this.tmpMat, pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], 0.043, 0.043, 0.043);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeTranslationScale(this.tmpMat, pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], 0.039, 0.039, 0.039);
+    math3d.composeTranslationScale(this.tmpMat, pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], 0.043, 0.043, 0.043);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeTranslationScale(this.tmpMat, pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], 0.050, 0.050, 0.050);
+    math3d.composeTranslationScale(this.tmpMat, pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], 0.052, 0.052, 0.052);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeTranslationScale(this.tmpMat, pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], 0.050, 0.050, 0.050);
+    math3d.composeTranslationScale(this.tmpMat, pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], 0.052, 0.052, 0.052);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
-    // 双手 (略沾白粉的掌指球)
-    math3d.composeTranslationScale(this.tmpMat, pose.handL[0], pose.handL[1], pose.handL[2], 0.044, 0.048, 0.036);
-    this._drawPrim(this.tmpMat, 0.96, 0.89, 0.84, alpha, 0.16);
-    math3d.composeTranslationScale(this.tmpMat, pose.handR[0], pose.handR[1], pose.handR[2], 0.044, 0.048, 0.036);
-    this._drawPrim(this.tmpMat, 0.96, 0.89, 0.84, alpha, 0.16);
+    // 双手掌指球（贴合在支点外表面）
+    math3d.composeTranslationScale(this.tmpMat, pose.handL[0], pose.handL[1], pose.handL[2], 0.036, 0.040, 0.030);
+    this._drawPrim(this.tmpMat, 0.96, 0.89, 0.84, alpha, 0.14);
+    math3d.composeTranslationScale(this.tmpMat, pose.handR[0], pose.handR[1], pose.handR[2], 0.036, 0.040, 0.030);
+    this._drawPrim(this.tmpMat, 0.96, 0.89, 0.84, alpha, 0.14);
 
-    // 双脚专业黑黄拼色攀岩鞋
-    math3d.composeTranslationScale(this.tmpMat, pose.footL[0], pose.footL[1], pose.footL[2] + 0.02, 0.048, 0.042, 0.082);
-    this._drawPrim(this.tmpMat, shoeMain[0], shoeMain[1], shoeMain[2], alpha, 0.08);
-    math3d.composeTranslationScale(this.tmpMat, pose.footL[0], pose.footL[1] + 0.015, pose.footL[2] + 0.035, 0.042, 0.028, 0.048);
-    this._drawPrim(this.tmpMat, shoeAccent[0], shoeAccent[1], shoeAccent[2], alpha, 0.22);
+    // 攀岩鞋黄色橡胶鞋尖
+    math3d.composeTranslationScale(this.tmpMat, pose.footL[0], pose.footL[1], pose.footL[2], 0.034, 0.028, 0.034);
+    this._drawPrim(this.tmpMat, shoeAccent[0], shoeAccent[1], shoeAccent[2], alpha, 0.18);
+    math3d.composeTranslationScale(this.tmpMat, pose.footR[0], pose.footR[1], pose.footR[2], 0.034, 0.028, 0.034);
+    this._drawPrim(this.tmpMat, shoeAccent[0], shoeAccent[1], shoeAccent[2], alpha, 0.18);
 
-    math3d.composeTranslationScale(this.tmpMat, pose.footR[0], pose.footR[1], pose.footR[2] + 0.02, 0.048, 0.042, 0.082);
-    this._drawPrim(this.tmpMat, shoeMain[0], shoeMain[1], shoeMain[2], alpha, 0.08);
-    math3d.composeTranslationScale(this.tmpMat, pose.footR[0], pose.footR[1] + 0.015, pose.footR[2] + 0.035, 0.042, 0.028, 0.048);
-    this._drawPrim(this.tmpMat, shoeAccent[0], shoeAccent[1], shoeAccent[2], alpha, 0.22);
+    // 额头运动发带圆环（干净无穿模）
+    this._bindPrimBuffer(this.torusBuf);
+    math3d.composeHoldMatrix(
+      this.tmpMat,
+      pose.head[0], pose.head[1] + 0.028, pose.head[2],
+      0, 1, 0,
+      0,
+      0.095, 0.095, 0.09
+    );
+    this._drawPrim(this.tmpMat, 0.08, 0.72, 0.65, alpha, 0.25);
 
     if (alpha < 0.99) {
       this.gl.disable(this.gl.BLEND);
@@ -756,17 +791,69 @@ class BoulderRenderer {
       const limb = physics.limbs[k];
       const col = LIMB_COLORS[k];
       const isAct = uiState.activeLimb === k;
-      const rScale = isAct ? (0.072 + 0.012 * pulse) : 0.052;
+      const rScale = isAct ? (0.060 + 0.008 * pulse) : 0.046;
       math3d.composeHoldMatrix(
         this.tmpMat,
-        limb.currPos[0] + limb.wallNormal[0] * 0.018,
-        limb.currPos[1] + limb.wallNormal[1] * 0.018,
-        limb.currPos[2] + limb.wallNormal[2] * 0.018,
+        limb.currPos[0] + limb.wallNormal[0] * 0.036,
+        limb.currPos[1] + limb.wallNormal[1] * 0.036,
+        limb.currPos[2] + limb.wallNormal[2] * 0.036,
         limb.wallNormal[0], limb.wallNormal[1], limb.wallNormal[2],
         0,
-        rScale, rScale, 0.04
+        rScale, rScale, 0.022
       );
       this._drawPrim(this.tmpMat, col[0], col[1], col[2], isAct ? 0.96 : 0.62, 0.85);
+    }
+
+    // 1.5 手点与脚点实时 3D 受力矢量箭头（方向 = 实时受力方向，长度 = 受力大小 BW，颜色 = 负载安全余量）
+    if (uiState.showForceVectors !== false && physics.status !== 'fallen') {
+      for (let i = 0; i < 4; i++) {
+        const limb = physics.limbs[limbKeys[i]];
+        if (limb.animT < 0.94 || limb.currentLoad <= 0.02) continue;
+
+        const ratio = limb.loadRatio || 0;
+        let fr = 0.20, fg = 0.90, fb = 0.72; // 安全青绿
+        if (ratio >= 0.85) {
+          fr = 0.98; fg = 0.28; fb = 0.32; // 超载警戒红
+        } else if (ratio >= 0.55) {
+          fr = 0.99; fg = 0.74; fb = 0.16; // 中高负载琥珀黄
+        }
+
+        // 起点略微外移到岩壁外侧确保脚点箭头清晰可见不穿墙
+        const ox = limb.currPos[0] + limb.wallNormal[0] * 0.042;
+        const oy = limb.currPos[1] + limb.wallNormal[1] * 0.042;
+        const oz = limb.currPos[2] + limb.wallNormal[2] * 0.042;
+
+        // 箭头总长随实际受力大小 (BW) 实时伸缩
+        const totalLen = Math.min(0.46, 0.09 + limb.currentLoad * 0.34);
+        const shaftLen = totalLen * 0.72;
+        const dx = limb.forceDir[0];
+        const dy = limb.forceDir[1];
+        // 脚点箭头 Z 分量略微外偏避免扎进墙内被遮挡
+        const dz = limb.isHand ? limb.forceDir[2] : Math.max(-0.08, limb.forceDir[2]);
+        const dLen = Math.hypot(dx, dy, dz) || 1;
+        const nx = dx / dLen;
+        const ny = dy / dLen;
+        const nz = dz / dLen;
+
+        const mx = ox + nx * shaftLen;
+        const my = oy + ny * shaftLen;
+        const mz = oz + nz * shaftLen;
+        const ex = ox + nx * totalLen;
+        const ey = oy + ny * totalLen;
+        const ez = oz + nz * totalLen;
+
+        const shaftR = 0.0085 + Math.min(0.006, limb.currentLoad * 0.008);
+        const headR = shaftR * 2.25;
+
+        this._bindPrimBuffer(this.limbBuf);
+        math3d.composeBoneMatrix(this.tmpMat, ox, oy, oz, mx, my, mz, shaftR, shaftR);
+        this._drawPrim(this.tmpMat, fr, fg, fb, 0.92, 0.85);
+
+        this._bindPrimBuffer(this.coneBuf);
+        math3d.composeBoneMatrix(this.tmpMat, mx, my, mz, ex, ey, ez, headR, headR);
+        this._drawPrim(this.tmpMat, fr, fg, fb, 0.96, 0.90);
+      }
+      this._bindPrimBuffer(this.torusBuf);
     }
 
     // 2. 重心核心球 + 地面铅垂线 + 支撑落点环
@@ -790,24 +877,26 @@ class BoulderRenderer {
     );
     this._drawPrim(this.tmpMat, cogR, cogG, cogB, 0.55, 0.9);
 
-    // 骨盆重心发光球
-    this._bindPrimBuffer(this.sphereBuf);
-    math3d.composeTranslationScale(
+    // 骨盆腰围重心光环（环绕骨盆不与镁粉袋相交穿模）
+    this._bindPrimBuffer(this.torusBuf);
+    math3d.composeHoldMatrix(
       this.tmpMat,
-      pose.pelvis[0] + pose.wallNormal[0] * 0.06,
-      pose.pelvis[1],
-      pose.pelvis[2] + pose.wallNormal[2] * 0.06,
-      0.036, 0.036, 0.036
+      pose.pelvis[0],
+      pose.pelvis[1] - 0.02,
+      pose.pelvis[2],
+      0, 1, 0,
+      0,
+      0.165, 0.165, 0.06
     );
-    this._drawPrim(this.tmpMat, cogR, cogG, cogB, 0.86, 0.92);
+    this._drawPrim(this.tmpMat, cogR, cogG, cogB, 0.72, 0.92);
 
     // 重心铅垂细光束
     this._bindPrimBuffer(this.limbBuf);
     math3d.composeBoneMatrix(
       this.tmpMat,
-      pose.pelvis[0], pose.pelvis[1] - 0.06, pose.pelvis[2],
+      pose.pelvis[0], pose.pelvis[1] - 0.09, pose.pelvis[2],
       pose.cogProjFloor[0], 0.01, pose.cogProjFloor[2],
-      0.0055, 0.0055
+      0.005, 0.005
     );
     this._drawPrim(this.tmpMat, cogR, cogG, cogB, 0.34, 0.95);
 

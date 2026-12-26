@@ -330,6 +330,12 @@ page {
   font-size: 21rpx;
 }
 
+.circle-btn-on {
+  background-color: rgba(20, 184, 166, 0.56);
+  border-color: rgba(94, 234, 212, 0.85);
+  color: #FFFFFF;
+}
+
 /* 顶部轻提示 */
 .floating-tip {
   position: absolute;
@@ -602,11 +608,32 @@ page {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8rpx;
-  width: 118rpx;
+  gap: 6rpx;
+  min-width: 122rpx;
+  padding: 0 14rpx;
   height: 56rpx;
-  font-size: 23rpx;
+  font-size: 22rpx;
   font-weight: 500;
+  box-sizing: border-box;
+}
+
+.limb-force {
+  font-size: 19rpx;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2rpx;
+}
+
+.force-safe {
+  color: #6EE7B7;
+}
+
+.force-warn {
+  color: #FDE68A;
+}
+
+.force-danger {
+  color: #FCA5A5;
 }
 
 .limb-dot {

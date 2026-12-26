@@ -539,10 +539,39 @@ function buildUnitTorusMesh(majorSegs = 28, minorSegs = 8, tubeR = 0.14) {
   };
 }
 
+/**
+ * 构建沿 +Y 从 0 到 1 的圆锥体（底面半径 1，尖端在 Y=1），用于 3D 受力方向矢量箭头
+ */
+function buildUnitConeMesh(radialSegs = 12) {
+  const verts = [];
+  const indices = [];
+  // 侧面：底环 0..radialSegs，尖端 radialSegs+1
+  for (let i = 0; i <= radialSegs; i++) {
+    const a = (i / radialSegs) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    verts.push(ca, 0, sa, ca * 0.89, 0.45, sa * 0.89);
+  }
+  const tipIdx = radialSegs + 1;
+  verts.push(0, 1, 0, 0, 1, 0);
+  const baseCenterIdx = tipIdx + 1;
+  verts.push(0, 0, 0, 0, -1, 0);
+
+  for (let i = 0; i < radialSegs; i++) {
+    indices.push(i, i + 1, tipIdx);
+    indices.push(baseCenterIdx, i + 1, i);
+  }
+  return {
+    vertices: new Float32Array(verts),
+    indices: new Uint16Array(indices)
+  };
+}
+
 module.exports = {
   buildHoldMeshTemplates,
   buildEnvironmentMesh,
   buildUnitSphereMesh,
   buildUnitLimbMesh,
-  buildUnitTorusMesh
+  buildUnitTorusMesh,
+  buildUnitConeMesh
 };

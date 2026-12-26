@@ -90,10 +90,15 @@
     </view>
   </view>
 
-  <!-- 右侧悬浮极简微距缩放与透明度微胶囊（方便单手/模拟器缩放，不挡中心岩壁） -->
+  <!-- 右侧悬浮极简微距缩放、受力矢量开关与透明度微胶囊 -->
   <view class="side-zoom-col ui-alpha-{{uiAlphaLevel}}">
     <view class="glass-circle-btn" hover-class="pill-active" data-dir="-1" bindtap="stepZoom">+</view>
     <view class="glass-circle-btn" hover-class="pill-active" data-dir="1" bindtap="stepZoom">−</view>
+    <view
+      class="glass-circle-btn alpha-btn {{showForceVectors ? 'circle-btn-on' : ''}}"
+      hover-class="pill-active"
+      bindtap="toggleForceVectors"
+    >力</view>
     <view class="glass-circle-btn alpha-btn" hover-class="pill-active" bindtap="cycleUiAlpha">透</view>
   </view>
 
@@ -111,7 +116,6 @@
           <text class="hold-role-tag" wx:if="{{selectedHold.role === 'top'}}">TOP</text>
           <text class="hold-role-tag hold-role-start" wx:elif="{{selectedHold.role === 'start'}}">起步</text>
           <text class="strip-hold-type">{{selectedHold.typeLabel}}</text>
-          <text class="strip-eval {{moveEval.reachable ? (moveEval.matchScore >= 1.04 ? 'eval-good' : 'eval-ok') : 'eval-bad'}}">{{moveEval.reachable ? (moveEval.reason + ' · ' + moveEval.matchLabel) : moveEval.reason}}</text>
         </view>
         <view class="strip-close" bindtap="clearSelectedHold">×</view>
       </view>
@@ -155,7 +159,7 @@
         </view>
 
         <view
-          class="grab-exec-btn {{moveEval.reachable ? '' : 'grab-exec-disabled'}}"
+          class="grab-exec-btn"
           hover-class="pill-active"
           bindtap="confirmLimbMove"
         >{{actionBtnText}}</view>
@@ -196,6 +200,7 @@
           >
             <view class="limb-dot dot-lh"></view>
             <text>左手</text>
+            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.LH.level}}">{{limbForces.LH.kg}}kg</text>
           </view>
           <view
             class="limb-chip glass-pill {{activeLimb === 'RH' ? 'limb-chip-rh' : ''}}"
@@ -204,6 +209,7 @@
           >
             <view class="limb-dot dot-rh"></view>
             <text>右手</text>
+            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.RH.level}}">{{limbForces.RH.kg}}kg</text>
           </view>
           <view
             class="limb-chip glass-pill {{activeLimb === 'LF' ? 'limb-chip-lf' : ''}}"
@@ -212,6 +218,7 @@
           >
             <view class="limb-dot dot-lf"></view>
             <text>左脚</text>
+            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.LF.level}}">{{limbForces.LF.kg}}kg</text>
           </view>
           <view
             class="limb-chip glass-pill {{activeLimb === 'RF' ? 'limb-chip-rf' : ''}}"
@@ -220,6 +227,7 @@
           >
             <view class="limb-dot dot-rf"></view>
             <text>右脚</text>
+            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.RF.level}}">{{limbForces.RF.kg}}kg</text>
           </view>
         </view>
 
