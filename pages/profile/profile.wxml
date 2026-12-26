@@ -98,10 +98,10 @@
   <view class="card tool-entry-card" bindtap="goHoldMarker">
     <view class="tool-entry-left">
       <view class="tool-entry-title-row">
-        <text class="section-title">岩点高亮描边</text>
+        <text class="section-title">勾画线路</text>
         <text class="badge badge-accent">离线工具</text>
       </view>
-      <view class="tool-entry-sub">点选岩点自动贴边发光，导出 ≤2MB 线路图</view>
+      <view class="tool-entry-sub">勾画高亮显示岩点，导出线路图片</view>
     </view>
     <view class="tool-entry-arrow">去使用 ›</view>
   </view>

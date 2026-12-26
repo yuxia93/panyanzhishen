@@ -1,13 +1,13 @@
 <view class="hm-page">
-  <!-- 顶部快捷操作栏 -->
+  <!-- 顶部快捷操作栏（保持极简） -->
   <view class="hm-topbar">
     <view class="hm-top-btn" bindtap="choosePhoto">
       <text>{{imagePath ? '换图' : '选照片'}}</text>
     </view>
-    <view class="hm-top-btn {{historyCount > 0 ? '' : 'hm-disabled'}}" bindtap="undo">
+    <view class="hm-top-btn {{historyCount > 0 || manualDraftCount > 0 ? '' : 'hm-disabled'}}" bindtap="undo">
       <text>撤销</text>
     </view>
-    <view class="hm-top-btn {{holds.length > 0 ? '' : 'hm-disabled'}}" bindtap="clearAll">
+    <view class="hm-top-btn {{holds.length > 0 || manualDraftCount > 0 ? '' : 'hm-disabled'}}" bindtap="clearAll">
       <text>清空</text>
     </view>
     <view class="hm-save-btn {{imagePath ? '' : 'hm-disabled'}}" bindtap="exportAndSave">
@@ -15,12 +15,12 @@
     </view>
   </view>
 
-  <!-- 交互画布区 -->
-  <view class="hm-stage">
+  <!-- 交互画布区（支持最大 20x 双指缩放与平移） -->
+  <view id="hmStage" class="hm-stage">
     <view wx:if="{{!imagePath}}" class="hm-empty" bindtap="choosePhoto">
       <view class="hm-empty-icon">＋</view>
       <view class="hm-empty-title">点击选择岩壁照片</view>
-      <view class="hm-empty-sub">离线本机计算 · 点选岩点自动贴边描边 · 导出 ≤2MB</view>
+      <view class="hm-empty-sub">勾画高亮显示岩点，导出线路图片（支持 20 倍缩放）</view>
     </view>
 
     <view wx:else class="hm-canvas-wrap" style="width: {{stageW}}px; height: {{stageH}}px;">
@@ -33,34 +33,75 @@
         bindtouchstart="onTouchStart"
         bindtouchmove="onTouchMove"
         bindtouchend="onTouchEnd"
+        bindtouchcancel="onTouchCancel"
       ></canvas>
+      <view wx:if="{{isZoomed}}" class="hm-zoom-pill" catchtap="resetZoom">
+        <text>{{zoomText}} · 复位</text>
+      </view>
     </view>
   </view>
 
-  <!-- 底部控制面板 -->
-  <scroll-view scroll-y="true" class="hm-panel">
-    <!-- 模式 & 形状 -->
+  <!-- 底部面板：在「勾边工作区」与「样式设置」之间无遮挡切换，上方画布始终完整可见 -->
+  <view wx:if="{{!showStylePanel}}" class="hm-panel">
+    <!-- 主模式切换：点选 | 手绘 | 精修 | 顶点 -->
     <view class="hm-row">
       <view class="hm-seg">
-        <view class="hm-seg-item {{mode === 'select' ? 'active' : ''}}" data-mode="select" bindtap="setMode">点选</view>
-        <view class="hm-seg-item {{mode === 'refine' ? 'active' : ''}}" data-mode="refine" bindtap="setMode">精修</view>
-        <view class="hm-seg-item {{mode === 'vertex' ? 'active' : ''}}" data-mode="vertex" bindtap="setMode">顶点</view>
-      </view>
-      <view class="hm-seg">
-        <view class="hm-seg-item {{shapeMode === 'smooth' ? 'active' : ''}}" data-shape="smooth" bindtap="setShapeMode">曲线</view>
-        <view class="hm-seg-item {{shapeMode === 'triangle' ? 'active' : ''}}" data-shape="triangle" bindtap="setShapeMode">三角</view>
-        <view class="hm-seg-item {{shapeMode === 'polygon' ? 'active' : ''}}" data-shape="polygon" bindtap="setShapeMode">多边</view>
+        <view class="hm-seg-item {{mode === 'select' ? 'active' : ''}}" data-mode="select" bindtap="setMode">自动点选</view>
+        <view class="hm-seg-item {{mode === 'draw' ? 'active' : ''}}" data-mode="draw" bindtap="setMode">手绘勾边</view>
+        <view class="hm-seg-item {{mode === 'refine' ? 'active' : ''}}" data-mode="refine" bindtap="setMode">增删精修</view>
+        <view class="hm-seg-item {{mode === 'vertex' ? 'active' : ''}}" data-mode="vertex" bindtap="setMode">顶点微调</view>
       </view>
     </view>
 
-    <!-- 精修子开关 -->
-    <view wx:if="{{mode === 'refine'}}" class="hm-sub-bar">
-      <view class="hm-chip {{refineKind === 'pos' ? 'chip-pos' : ''}}" data-kind="pos" bindtap="setRefineKind">＋ 正选点</view>
-      <view class="hm-chip {{refineKind === 'neg' ? 'chip-neg' : ''}}" data-kind="neg" bindtap="setRefineKind">－ 排除点</view>
-      <text class="hm-hint-inline">在选中岩点上点击增删区域</text>
+    <!-- 模式专属辅助栏 -->
+    <view wx:if="{{mode === 'select'}}" class="hm-sub-bar hm-tol-bar">
+      <text class="hm-tol-lbl">识别容差</text>
+      <slider
+        class="hm-tol-slider"
+        min="10" max="48" step="2"
+        value="{{tolerance}}"
+        activeColor="#0D9488"
+        block-size="18"
+        bindchanging="onToleranceChanging"
+        bindchange="onToleranceChange"
+      />
+      <text class="hm-val">{{tolerance}}</text>
     </view>
+
+    <view wx:elif="{{mode === 'draw'}}" class="hm-sub-bar">
+      <view
+        class="hm-chip {{magneticSnap ? 'chip-mag-on' : ''}}"
+        bindtap="toggleMagneticSnap"
+      >{{magneticSnap ? '✦ 磁性贴边' : '纯手绘'}}</view>
+      <block wx:if="{{manualDraftCount > 0}}">
+        <text class="hm-draft-count">{{manualDraftCount}}点</text>
+        <view
+          class="hm-chip chip-pos {{manualDraftCount >= 3 ? '' : 'hm-disabled'}}"
+          bindtap="finishManualDraft"
+        >✓ 闭合</view>
+        <view class="hm-chip" bindtap="undoManualDraftPoint">撤回</view>
+        <view class="hm-chip chip-neg" bindtap="cancelManualDraft">取消</view>
+      </block>
+      <text wx:else class="hm-hint-inline">{{magneticSnap ? '绕边缘粗画一圈自动吸边，或逐点连线' : '单指滑动一圈闭合，或逐点点击连线'}}</text>
+    </view>
+
+    <view wx:elif="{{mode === 'refine'}}" class="hm-sub-bar hm-tol-bar">
+      <view class="hm-chip {{refineKind === 'pos' ? 'chip-pos' : ''}}" data-kind="pos" bindtap="setRefineKind">＋加区</view>
+      <view class="hm-chip {{refineKind === 'neg' ? 'chip-neg' : ''}}" data-kind="neg" bindtap="setRefineKind">－减区</view>
+      <slider
+        class="hm-tol-slider"
+        min="10" max="48" step="2"
+        value="{{tolerance}}"
+        activeColor="#0D9488"
+        block-size="18"
+        bindchanging="onToleranceChanging"
+        bindchange="onToleranceChange"
+      />
+      <text class="hm-val">{{tolerance}}</text>
+    </view>
+
     <view wx:elif="{{mode === 'vertex'}}" class="hm-sub-bar">
-      <text class="hm-hint-inline">拖动白色圆点即可微调轮廓边缘</text>
+      <text class="hm-hint-inline">拖动白色控制点微调轮廓边缘 · 双指可放大至 20 倍精调</text>
     </view>
 
     <!-- 已选岩点胶囊条 -->
@@ -74,37 +115,62 @@
             data-id="{{item.id}}"
             bindtap="selectHold"
           >
-            <text>岩点 {{index + 1}}</text>
+            <text>{{item.isManual ? '手绘' : '岩点'}} {{index + 1}}</text>
             <text class="hm-hold-del" data-id="{{item.id}}" catchtap="deleteHold">×</text>
           </view>
         </view>
       </scroll-view>
     </view>
 
-    <!-- 描边与背景参数 -->
-    <view class="hm-sliders">
-      <view class="hm-slider-item">
-        <view class="hm-slider-head">
-          <text>背景亮度</text>
-          <text class="hm-val">{{bgBrightnessPct}}%</text>
-        </view>
-        <slider
-          min="15" max="100" step="1"
-          value="{{bgBrightnessPct}}"
-          activeColor="#0D9488"
-          block-size="18"
-          bindchanging="onBgChanging"
-          bindchange="onBgChanging"
-        />
+    <!-- 轮廓形状 & 效果样式设置入口 -->
+    <view class="hm-style-bar">
+      <view class="hm-seg hm-shape-seg">
+        <view class="hm-seg-item {{shapeMode === 'smooth' ? 'active' : ''}}" data-shape="smooth" bindtap="setShapeMode">曲线</view>
+        <view class="hm-seg-item {{shapeMode === 'triangle' ? 'active' : ''}}" data-shape="triangle" bindtap="setShapeMode">三角</view>
+        <view class="hm-seg-item {{shapeMode === 'polygon' ? 'active' : ''}}" data-shape="polygon" bindtap="setShapeMode">多边</view>
       </view>
 
+      <view class="hm-style-entry" bindtap="toggleStylePanel">
+        <view class="hm-style-dot {{strokeColor === '#ffffff' ? 'hm-swatch-light' : ''}}" style="background-color: {{strokeColor}};"></view>
+        <text>效果设置</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 独立样式设置面板（实时设置描边颜色、发光宽度、描边粗细、未选区亮度） -->
+  <view wx:else class="hm-panel hm-style-sheet">
+    <view class="hm-sheet-head">
+      <view class="hm-sheet-title-wrap">
+        <text class="hm-sheet-title">效果设置</text>
+        <text class="hm-sheet-reset" bindtap="resetStyleDefaults">重置</text>
+      </view>
+      <view class="hm-sheet-done" bindtap="closeStylePanel">完成</view>
+    </view>
+
+    <!-- 1. 描边颜色 -->
+    <view class="hm-color-row">
+      <text class="hm-setting-lbl">描边颜色</text>
+      <view class="hm-swatches">
+        <view
+          wx:for="{{colorOptions}}"
+          wx:key="*this"
+          class="hm-swatch {{item === '#ffffff' ? 'hm-swatch-light' : ''}} {{strokeColor === item ? 'active' : ''}}"
+          style="background-color: {{item}};"
+          data-color="{{item}}"
+          bindtap="setColor"
+        ></view>
+      </view>
+    </view>
+
+    <!-- 2. 描边粗细 & 发光宽度 & 未选区亮度 -->
+    <view class="hm-sliders">
       <view class="hm-slider-item">
         <view class="hm-slider-head">
           <text>描边粗细</text>
           <text class="hm-val">{{strokeWidth}}</text>
         </view>
         <slider
-          min="1" max="24" step="1"
+          min="1" max="20" step="1"
           value="{{strokeWidth}}"
           activeColor="#0D9488"
           block-size="18"
@@ -115,8 +181,8 @@
 
       <view class="hm-slider-item">
         <view class="hm-slider-head">
-          <text>发光强度</text>
-          <text class="hm-val">{{glowPct}}%</text>
+          <text>发光宽度</text>
+          <text class="hm-val">{{glowPct > 0 ? glowPct + '%' : '关闭'}}</text>
         </view>
         <slider
           min="0" max="100" step="5"
@@ -128,36 +194,22 @@
         />
       </view>
 
-      <view class="hm-slider-item">
+      <view class="hm-slider-item hm-slider-full">
         <view class="hm-slider-head">
-          <text>识别容差</text>
-          <text class="hm-val">{{tolerance}}</text>
+          <text>未选区亮度</text>
+          <text class="hm-val">{{bgBrightnessPct}}%</text>
         </view>
         <slider
-          min="12" max="44" step="2"
-          value="{{tolerance}}"
+          min="15" max="100" step="1"
+          value="{{bgBrightnessPct}}"
           activeColor="#0D9488"
           block-size="18"
-          bindchange="onToleranceChange"
+          bindchanging="onBgChanging"
+          bindchange="onBgChanging"
         />
       </view>
     </view>
-
-    <!-- 颜色选择 -->
-    <view class="hm-color-bar">
-      <text class="hm-color-lbl">描边颜色</text>
-      <view class="hm-swatches">
-        <view
-          wx:for="{{colorOptions}}"
-          wx:key="*this"
-          class="hm-swatch {{strokeColor === item ? 'active' : ''}}"
-          style="background-color: {{item}};"
-          data-color="{{item}}"
-          bindtap="setColor"
-        ></view>
-      </view>
-    </view>
-  </scroll-view>
+  </view>
 
   <!-- 隐藏的高分辨率离屏导出 Canvas 与像素读取 Canvas -->
   <canvas

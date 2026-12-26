@@ -102,20 +102,36 @@
   display: block;
 }
 
-/* 底部控制面板 */
+.hm-zoom-pill {
+  position: absolute;
+  top: 14rpx;
+  right: 14rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background-color: rgba(15, 23, 42, 0.72);
+  border: 1rpx solid rgba(94, 234, 212, 0.45);
+  color: #E2F8F5;
+  font-size: 22rpx;
+  font-weight: 500;
+  line-height: 1.3;
+  z-index: 5;
+}
+
+/* 底部精简控制面板（大幅释放画布可视高度，适配全面屏底部安全区） */
 .hm-panel {
-  max-height: 44vh;
   background-color: #FFFFFF;
   border-top: 1rpx solid #E7F2EF;
-  padding: 16rpx 20rpx 24rpx;
+  padding: 14rpx 20rpx 20rpx;
+  padding-bottom: calc(18rpx + constant(safe-area-inset-bottom));
+  padding-bottom: calc(18rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   flex-shrink: 0;
 }
 
 .hm-row {
   display: flex;
-  gap: 14rpx;
-  margin-bottom: 12rpx;
+  gap: 12rpx;
+  margin-bottom: 10rpx;
 }
 
 .hm-seg {
@@ -128,7 +144,7 @@
 
 .hm-seg-item {
   flex: 1;
-  height: 54rpx;
+  height: 56rpx;
   border-radius: 9rpx;
   font-size: 24rpx;
   color: #526576;
@@ -148,29 +164,61 @@
 .hm-sub-bar {
   display: flex;
   align-items: center;
+  min-height: 52rpx;
   gap: 12rpx;
-  margin-bottom: 12rpx;
+  margin-bottom: 10rpx;
+}
+
+.hm-tol-bar {
+  gap: 10rpx;
+}
+
+.hm-tol-lbl {
+  font-size: 23rpx;
+  color: #334155;
+  flex-shrink: 0;
+}
+
+.hm-tol-slider {
+  flex: 1;
+  margin: 0 8rpx;
+}
+
+.hm-draft-count {
+  font-size: 23rpx;
+  color: #0F766E;
+  font-weight: 600;
+  margin-right: 4rpx;
 }
 
 .hm-chip {
   padding: 6rpx 18rpx;
   border-radius: 999rpx;
-  font-size: 23rpx;
+  font-size: 22rpx;
   background-color: #F0F5F4;
   color: #526576;
   border: 1rpx solid transparent;
+  flex-shrink: 0;
 }
 
 .hm-chip.chip-pos {
   background-color: #E5F9EC;
   color: #15803D;
   border-color: #86EFAC;
+  font-weight: 500;
 }
 
 .hm-chip.chip-neg {
   background-color: #FEF2F2;
   color: #DC2626;
   border-color: #FECACA;
+}
+
+.hm-chip.chip-mag-on {
+  background-color: #E6F8F5;
+  color: #0F766E;
+  border-color: #5EEAD4;
+  font-weight: 600;
 }
 
 .hm-hint-inline {
@@ -219,11 +267,122 @@
   padding-left: 4rpx;
 }
 
-/* 滑块网格 */
+.hm-val {
+  font-size: 23rpx;
+  color: #0D9488;
+  font-weight: 600;
+  min-width: 34rpx;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* 形状与样式设置入口同行栏 */
+.hm-style-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding-top: 10rpx;
+  border-top: 1rpx solid #EFF5F3;
+}
+
+.hm-shape-seg {
+  flex: 1;
+  max-width: 360rpx;
+}
+
+.hm-shape-seg .hm-seg-item {
+  height: 54rpx;
+  font-size: 23rpx;
+}
+
+.hm-style-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 60rpx;
+  padding: 0 24rpx;
+  border-radius: 14rpx;
+  background-color: #EAF6F3;
+  border: 1rpx solid #CCFBF1;
+  color: #0F766E;
+  font-size: 24rpx;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.hm-style-dot {
+  width: 26rpx;
+  height: 26rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(15, 23, 42, 0.18);
+  box-sizing: border-box;
+}
+
+/* 独立样式设置面板 */
+.hm-style-sheet {
+  background-color: #FFFFFF;
+}
+
+.hm-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+  padding-bottom: 12rpx;
+  border-bottom: 1rpx solid #EFF5F3;
+}
+
+.hm-sheet-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.hm-sheet-title {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #1F2D3D;
+}
+
+.hm-sheet-reset {
+  font-size: 23rpx;
+  color: #64748B;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  background-color: #F1F5F9;
+}
+
+.hm-sheet-done {
+  padding: 8rpx 24rpx;
+  border-radius: 999rpx;
+  background-color: #E8F8F5;
+  color: #0D9488;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.hm-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+}
+
+.hm-setting-lbl {
+  font-size: 24rpx;
+  color: #334155;
+  font-weight: 500;
+}
+
 .hm-sliders {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6rpx 22rpx;
+  gap: 6rpx 24rpx;
+}
+
+.hm-slider-full {
+  grid-column: 1 / -1;
 }
 
 .hm-slider-item slider {
@@ -237,39 +396,23 @@
   color: #334155;
 }
 
-.hm-val {
-  color: #0D9488;
-  font-weight: 600;
-}
-
-/* 颜色栏 */
-.hm-color-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 8rpx;
-  padding-top: 10rpx;
-  border-top: 1rpx solid #EFF5F3;
-}
-
-.hm-color-lbl {
-  font-size: 24rpx;
-  color: #334155;
-  font-weight: 500;
-}
-
 .hm-swatches {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 14rpx;
 }
 
 .hm-swatch {
   width: 44rpx;
   height: 44rpx;
   border-radius: 50%;
-  border: 3rpx solid #E2E8F0;
+  border: 3rpx solid rgba(15, 23, 42, 0.12);
   box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.hm-swatch-light {
+  border-color: #CBD5E1;
 }
 
 .hm-swatch.active {
@@ -283,5 +426,6 @@
   position: fixed;
   left: -9999px;
   top: -9999px;
+  opacity: 0;
   pointer-events: none;
 }
