@@ -112,6 +112,21 @@
   color: #94A3B8;
 }
 
+/* 双入口卡片栏：线路星球 + 3D 抱石馆 */
+.feature-dual-row {
+  flex-shrink: 0;
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 16rpx;
+}
+
+.dual-entry-card {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0 !important;
+  padding: 18rpx 18rpx !important;
+}
+
 /* 我的线路入口按钮 */
 .my-routes-entry-btn {
   flex-shrink: 0;
@@ -124,6 +139,39 @@
   background: linear-gradient(135deg, #14B8A6 0%, #0EA5A8 55%, #0284C7 100%);
   color: #FFFFFF;
   box-shadow: 0 8rpx 20rpx rgba(13, 148, 136, 0.2);
+}
+
+.boulder-game-entry-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 22rpx;
+  background: linear-gradient(135deg, #0F766E 0%, #0D9488 52%, #10B981 100%);
+  color: #FFFFFF;
+  box-shadow: 0 8rpx 20rpx rgba(15, 118, 110, 0.22);
+}
+
+.entry-cube {
+  position: relative;
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1rpx solid rgba(255, 255, 255, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transform: perspective(120rpx) rotateX(8deg) rotateY(-10deg);
+}
+
+.entry-cube-hold {
+  width: 26rpx;
+  height: 20rpx;
+  border-radius: 50% 50% 42% 42%;
+  background: linear-gradient(135deg, #FEF08A, #F59E0B);
+  box-shadow: 0 3rpx 8rpx rgba(245, 158, 11, 0.6);
 }
 
 .my-routes-entry-hover {

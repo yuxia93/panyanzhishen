@@ -143,6 +143,12 @@ Page({
     });
   },
 
+  openBoulderGame() {
+    wx.navigateTo({
+      url: '/pages/boulder-game/boulder-game'
+    });
+  },
+
   openMore(e) {
     const type = e.currentTarget.dataset.type || 'following';
     wx.navigateTo({

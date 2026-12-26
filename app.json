@@ -11,7 +11,8 @@
     "pages/route-sphere/route-sphere",
     "pages/route-stats/route-stats",
     "pages/gym-routes/gym-routes",
-    "pages/hold-marker/hold-marker"
+    "pages/hold-marker/hold-marker",
+    "pages/boulder-game/boulder-game"
   ],
 
   "window": {

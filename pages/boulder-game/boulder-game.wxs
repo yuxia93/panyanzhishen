@@ -1,0 +1,63 @@
+var curDx = 0;
+var curDy = 0;
+var lastX = 0;
+var lastY = 0;
+var MAX_R = 26;
+
+function applyKnob(ownerInstance) {
+  var knob = ownerInstance.selectComponent('#cogKnob');
+  if (knob) {
+    knob.setStyle({
+      transform: 'translate3d(' + curDx.toFixed(1) + 'px, ' + curDy.toFixed(1) + 'px, 0px)'
+    });
+  }
+}
+
+function touchStart(e, ownerInstance) {
+  var t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+  if (!t) return;
+  lastX = t.clientX;
+  lastY = t.clientY;
+}
+
+function touchMove(e, ownerInstance) {
+  var t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+  if (!t) return;
+  var dx = t.clientX - lastX;
+  var dy = t.clientY - lastY;
+  lastX = t.clientX;
+  lastY = t.clientY;
+
+  curDx += dx * 0.95;
+  curDy += dy * 0.95;
+
+  var dist = Math.sqrt(curDx * curDx + curDy * curDy);
+  if (dist > MAX_R) {
+    var scale = MAX_R / dist;
+    curDx *= scale;
+    curDy *= scale;
+  }
+
+  applyKnob(ownerInstance);
+  ownerInstance.callMethod('onCogWxsInput', {
+    nx: curDx / MAX_R,
+    ny: -curDy / MAX_R
+  });
+}
+
+function touchEnd(e, ownerInstance) {
+  // 保持当前重心偏移位置，方便单手玩家调好重心再去点选支点
+}
+
+function onResetProp(newVal, oldVal, ownerInstance) {
+  curDx = 0;
+  curDy = 0;
+  applyKnob(ownerInstance);
+}
+
+module.exports = {
+  touchStart: touchStart,
+  touchMove: touchMove,
+  touchEnd: touchEnd,
+  onResetProp: onResetProp
+};

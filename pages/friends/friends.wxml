@@ -46,19 +46,34 @@
     </view>
   </view>
 
-  <!-- 我的线路唯一入口按钮（跳转动态球形页） -->
-  <view class="my-routes-entry-btn" hover-class="my-routes-entry-hover" bindtap="openRouteSphere">
-    <view class="entry-left">
-      <view class="entry-orb">
-        <view class="entry-orb-ring"></view>
-        <view class="entry-orb-dot"></view>
+  <!-- 双核心入口：线路星球 + 3D 抱石小游戏 -->
+  <view class="feature-dual-row">
+    <view class="my-routes-entry-btn dual-entry-card" hover-class="my-routes-entry-hover" bindtap="openRouteSphere">
+      <view class="entry-left">
+        <view class="entry-orb">
+          <view class="entry-orb-ring"></view>
+          <view class="entry-orb-dot"></view>
+        </view>
+        <view class="entry-text-col">
+          <text class="entry-title">线路星球</text>
+          <text class="entry-sub">已存 {{savedRouteCount}}/{{maxSavedRoutes}}</text>
+        </view>
       </view>
-      <view class="entry-text-col">
-        <text class="entry-title">线路星球</text>
-        <text class="entry-sub">已保存的线路（{{savedRouteCount}}/{{maxSavedRoutes}}）</text>
-      </view>
+      <text class="entry-arrow">›</text>
     </view>
-    <text class="entry-arrow">›</text>
+
+    <view class="boulder-game-entry-btn dual-entry-card" hover-class="my-routes-entry-hover" bindtap="openBoulderGame">
+      <view class="entry-left">
+        <view class="entry-cube">
+          <view class="entry-cube-hold"></view>
+        </view>
+        <view class="entry-text-col">
+          <text class="entry-title">3D 抱石馆</text>
+          <text class="entry-sub">试线 / 实攀模拟</text>
+        </view>
+      </view>
+      <text class="entry-arrow">›</text>
+    </view>
   </view>
 
   <!-- 我的关注 -->
