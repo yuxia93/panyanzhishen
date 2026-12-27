@@ -109,6 +109,7 @@ class BoulderPhysics {
       coneRad: 1.0,
       baseMaxForce: 1.0,
       // 实时静力学诊断输出
+      inContact: true,
       currentLoad: 0.25,
       currentCapacity: 1.0,
       loadRatio: 0.25,
@@ -607,6 +608,17 @@ class BoulderPhysics {
       THIGH_LEN, CALF_LEN
     );
     this._clampOutOfWall(p.kneeR, 0.095);
+
+    // 真实接触判定：当手/脚因伸展或移重心在物理上已离开支点（IK末端与支点间距 >= 5.5cm）或正在空中移动时，视为脱点 (inContact = false)，受力必为 0！
+    const contactTol = 0.055;
+    this.limbs.LH.inContact = this.limbs.LH.animT >= 0.95 && !this.limbs.LH.isFailedLunge &&
+      Math.hypot(p.handL[0] - lh[0], p.handL[1] - lh[1], p.handL[2] - lh[2]) < contactTol;
+    this.limbs.RH.inContact = this.limbs.RH.animT >= 0.95 && !this.limbs.RH.isFailedLunge &&
+      Math.hypot(p.handR[0] - rh[0], p.handR[1] - rh[1], p.handR[2] - rh[2]) < contactTol;
+    this.limbs.LF.inContact = this.limbs.LF.animT >= 0.95 && !this.limbs.LF.isFailedLunge &&
+      Math.hypot(p.footL[0] - lf[0], p.footL[1] - lf[1], p.footL[2] - lf[2]) < contactTol;
+    this.limbs.RF.inContact = this.limbs.RF.animT >= 0.95 && !this.limbs.RF.isFailedLunge &&
+      Math.hypot(p.footR[0] - rf[0], p.footR[1] - rf[1], p.footR[2] - rf[2]) < contactTol;
   }
 
   /**
@@ -698,63 +710,92 @@ class BoulderPhysics {
     // 2. 计算当前瞬态动量冲击衰减
     this.dynamicShockBW = Math.max(0, this.dynamicShockBW - dt * 0.95);
 
-    // 3. 计算手/脚总承重分配（1.0 BW 体重 + 动作冲击）
-    const avgOverhang = Math.max(0, (lh.overhangDeg + rh.overhangDeg) * 0.5);
-    const hasHook = lf.grip === 'hook' || rf.grip === 'hook';
-    const lfAttached = lf.animT >= 0.95;
-    const rfAttached = rf.animT >= 0.95;
-    const lhAttached = lh.animT >= 0.95;
-    const rhAttached = rh.animT >= 0.95;
+    // 3. 计算手/脚总承重分配（严格依据真实接触状态 inContact，支持四点/三点/两点稳定，脱点肢体受力严格归零！）
+    const lhAttached = lh.inContact;
+    const rhAttached = rh.inContact;
+    const lfAttached = lf.inContact;
+    const rfAttached = rf.inContact;
 
-    // 脚下承重比例：直壁时双脚分担 ~64% 体重，仰角越陡手臂承重越重；挂脚可把重心锁向岩壁减少手臂负重
-    const footMidX = (lf.currPos[0] + rf.currPos[0]) * 0.5;
-    const footBalanceOffset = Math.abs(pelvis[0] - footMidX);
-    let footShare = 0.64 - avgOverhang * 0.0082 + (hasHook ? 0.11 : 0) - Math.min(0.24, footBalanceOffset * 0.34);
-    if (!lfAttached || !rfAttached) footShare *= 0.72; // 抬脚换点时手臂临时多吃重量
-    footShare = Math.max(0.26, Math.min(0.74, footShare));
+    const handCount = (lhAttached ? 1 : 0) + (rhAttached ? 1 : 0);
+    const footCount = (lfAttached ? 1 : 0) + (rfAttached ? 1 : 0);
+
+    let avgOverhang = 0;
+    if (handCount === 2) {
+      avgOverhang = Math.max(0, (lh.overhangDeg + rh.overhangDeg) * 0.5);
+    } else if (lhAttached) {
+      avgOverhang = Math.max(0, lh.overhangDeg);
+    } else if (rhAttached) {
+      avgOverhang = Math.max(0, rh.overhangDeg);
+    }
+    const hasHook = (lfAttached && lf.grip === 'hook') || (rfAttached && rf.grip === 'hook');
 
     const totalBW = 1.0 + this.dynamicShockBW;
-    let totalHandLoad = totalBW * (1.0 - footShare);
-    const totalFootLoad = totalBW * footShare;
+    let totalFootLoad = 0;
+    let totalHandLoad = 0;
 
-    // 4. 左右手具体负载分配（受重心横向位置与三点过渡影响）
+    if (footCount === 0) {
+      // 双脚均离点（切脚/纯手悬垂）：脚部受力严格为 0，手部承担 100% 体重！
+      totalFootLoad = 0;
+      totalHandLoad = totalBW;
+    } else {
+      const footRefX = footCount === 2
+        ? (lf.currPos[0] + rf.currPos[0]) * 0.5
+        : (lfAttached ? lf.currPos[0] : rf.currPos[0]);
+      const footBalanceOffset = Math.abs(pelvis[0] - footRefX);
+      let footShare = 0.64 - avgOverhang * 0.0082 + (hasHook ? 0.11 : 0) - Math.min(0.24, footBalanceOffset * 0.34);
+      if (footCount === 1) {
+        // 单脚踩点（另一脚踩空/旗帜脚 Flag）：单脚依然能承重，但支撑面收窄略降比例
+        footShare *= 0.78;
+      }
+      footShare = Math.max(0.22, Math.min(0.74, footShare));
+      totalFootLoad = totalBW * footShare;
+      totalHandLoad = totalBW * (1.0 - footShare);
+    }
+
+    // 4. 左右手具体负载分配（仅对 inContact === true 的手分配负载，离点手严格为 0！）
     const handSpanX = Math.max(0.18, Math.abs(rh.currPos[0] - lh.currPos[0]));
-    // 谁离重心横坐标更近，或者哪边被重心拉扯，就承担更多负载；单手离壁做动作时另一只手吃满全部手部载荷 + 开门扭矩！
     if (lhAttached && rhAttached) {
-      // 重心偏向哪侧，或双手同点合手时平分
       const biasRight = Math.max(0.18, Math.min(0.82, 0.5 + ((pelvis[0] - (lh.currPos[0] + rh.currPos[0]) * 0.5) / handSpanX) * 0.45));
-      // 侧拉对拉修正：若某手有效容量更稳，人体本能会略微向稳固手借力 (15%)
       const capSum = lh.currentCapacity + rh.currentCapacity + 0.001;
       const capShareR = rh.currentCapacity / capSum;
       const finalR = biasRight * 0.72 + capShareR * 0.28;
 
-      // 重心偏离双脚+双手支撑范围过远会产生额外开门拉脱荷载
-      const supportMinX = Math.min(lh.currPos[0], rh.currPos[0], lf.currPos[0], rf.currPos[0]);
-      const supportMaxX = Math.max(lh.currPos[0], rh.currPos[0], lf.currPos[0], rf.currPos[0]);
+      let supportMinX = Math.min(lh.currPos[0], rh.currPos[0]);
+      let supportMaxX = Math.max(lh.currPos[0], rh.currPos[0]);
+      if (lfAttached) {
+        supportMinX = Math.min(supportMinX, lf.currPos[0]);
+        supportMaxX = Math.max(supportMaxX, lf.currPos[0]);
+      }
+      if (rfAttached) {
+        supportMinX = Math.min(supportMinX, rf.currPos[0]);
+        supportMaxX = Math.max(supportMaxX, rf.currPos[0]);
+      }
       const outOfBox = Math.max(0, supportMinX - pelvis[0], pelvis[0] - supportMaxX);
       const barnDoorLoad = outOfBox * 0.95;
 
-      // 同点同抓位双手挤在一起会轻微互相干扰（约 +12% 负载）
       const crowdPenalty = (lh.holdId === rh.holdId && lh.spotId === rh.spotId) ? 1.12 : 1.0;
 
       lh.currentLoad = (totalHandLoad * (1 - finalR) + barnDoorLoad * 0.55) * crowdPenalty;
       rh.currentLoad = (totalHandLoad * finalR + barnDoorLoad * 0.55) * crowdPenalty;
     } else if (lhAttached && !rhAttached) {
-      // 右手正在移动！左手独自承受全部手部荷载 + 开门摆荡力矩
+      // 右手离开岩点：右手受力严格为 0，左手独自承担全部手部荷载 + 开门力矩！
       const leverX = Math.abs(pelvis[0] - lh.currPos[0]);
       lh.currentLoad = totalHandLoad * 0.96 + leverX * 0.24;
       rh.currentLoad = 0;
     } else if (!lhAttached && rhAttached) {
+      // 左手离开岩点：左手受力严格为 0，右手独自承担全部手部荷载 + 开门力矩！
       const leverX = Math.abs(pelvis[0] - rh.currPos[0]);
       rh.currentLoad = totalHandLoad * 0.96 + leverX * 0.24;
       lh.currentLoad = 0;
     } else {
-      lh.currentLoad = totalHandLoad * 0.5;
-      rh.currentLoad = totalHandLoad * 0.5;
+      // 双手均脱点：双手受力均为 0
+      lh.currentLoad = 0;
+      rh.currentLoad = 0;
     }
 
-    // 双脚负载
+    // 双脚负载（仅对 inContact === true 的脚分配负载，离点脚严格为 0！）
     if (lfAttached && rfAttached) {
+      const footMidX = (lf.currPos[0] + rf.currPos[0]) * 0.5;
       const footBiasR = Math.max(0.2, Math.min(0.8, 0.5 + (pelvis[0] - footMidX) * 0.9));
       lf.currentLoad = totalFootLoad * (1 - footBiasR);
       rf.currentLoad = totalFootLoad * footBiasR;
@@ -764,10 +805,12 @@ class BoulderPhysics {
     } else if (rfAttached) {
       rf.currentLoad = totalFootLoad;
       lf.currentLoad = 0;
+    } else {
+      lf.currentLoad = 0;
+      rf.currentLoad = 0;
     }
 
-    // 5. 计算每条肢体的【超载率 loadRatio = Load / Capacity】
-    // loadRatio >= 1.0 表示该支点在该抓位/手型/受力方向下已经超过受力极限！
+    // 5. 计算每条肢体的【超载率 loadRatio = Load / Capacity】（脱点肢体严格为 0）
     lh.loadRatio = lhAttached ? (lh.currentLoad / lh.currentCapacity) : 0;
     rh.loadRatio = rhAttached ? (rh.currentLoad / rh.currentCapacity) : 0;
     lf.loadRatio = lfAttached ? (lf.currentLoad / lf.currentCapacity) : 0;
@@ -822,9 +865,14 @@ class BoulderPhysics {
         this.stamina = Math.max(0, this.stamina - holdDrain - cogShiftDrain);
       }
 
-      // 8. 跌落阈值判定：耐力耗尽 或 任意肢体实际负载超过其受力极限 (loadRatio >= 1.0)
+      // 8. 跌落阈值判定：耐力耗尽、双手同时脱离岩点，或任意在点肢体超过受力极限 (loadRatio >= 1.0)
       if (this.stamina <= 0.1) {
         this._triggerFall('前臂耐力耗尽（爆泵脱手）');
+      } else if (handCount === 0) {
+        this.overloadTimer += dt * 2.5;
+        if (this.overloadTimer >= 0.24) {
+          this._triggerFall('双手均已脱离岩点跌落');
+        }
       } else if (maxRatio >= 1.0) {
         // 超载越多，打滑脱落越快（0.15s ~ 0.32s）
         const slipSpeed = 1.0 + (maxRatio - 1.0) * 3.5;
@@ -843,8 +891,8 @@ class BoulderPhysics {
   }
 
   _checkTopCompletion(dt) {
-    const lhTop = this.limbs.LH.holdRole === 'top' && this.limbs.LH.animT >= 0.98;
-    const rhTop = this.limbs.RH.holdRole === 'top' && this.limbs.RH.animT >= 0.98;
+    const lhTop = this.limbs.LH.inContact && this.limbs.LH.holdRole === 'top';
+    const rhTop = this.limbs.RH.inContact && this.limbs.RH.holdRole === 'top';
     if (lhTop && rhTop && (this.mode === 'trial' || this.overloadTimer < 0.05)) {
       this.topHoldTimer += dt;
       if (this.topHoldTimer >= 0.85) {

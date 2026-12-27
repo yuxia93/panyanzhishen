@@ -636,6 +636,10 @@ page {
   color: #FCA5A5;
 }
 
+.force-off {
+  color: rgba(255, 255, 255, 0.45);
+}
+
 .limb-dot {
   width: 13rpx;
   height: 13rpx;
