@@ -107,66 +107,26 @@
     <text>{{tipBanner}}</text>
   </view>
 
-  <!-- ================= 底部周边化半透明操控区（中间留空透出岩壁） ================= -->
+  <!-- ================= 支点四周环绕弹出的抓握位置选项（点击即自动采用最佳手型执行动作） ================= -->
+  <view wx:if="{{radialMenu}}" class="radial-spot-layer">
+    <view
+      class="radial-center-tag"
+      style="left: {{radialMenu.cx}}px; top: {{radialMenu.cy}}px;"
+    >{{radialMenu.title}}</view>
+    <view
+      wx:for="{{radialMenu.items}}"
+      wx:key="id"
+      class="radial-spot-pill {{selectedSpotId === item.id ? 'radial-spot-active' : ''}}"
+      style="left: {{item.x}}px; top: {{item.y}}px;"
+      hover-class="pill-active"
+      data-spot="{{item.id}}"
+      catchtap="pickRadialSpot"
+    >{{item.label}}</view>
+  </view>
+
+  <!-- ================= 底部周边化半透明操控区（中间完全留空透出岩壁） ================= -->
   <view class="bottom-hud ui-alpha-{{uiAlphaLevel}}">
-    <!-- 选中支点时的悬浮抓握微面板：可选抓握位置 + 可选手型/脚法 -->
-    <view wx:if="{{selectedHold}}" class="hold-action-strip glass-panel">
-      <view class="strip-head">
-        <view class="strip-title-wrap">
-          <text class="hold-role-tag" wx:if="{{selectedHold.role === 'top'}}">TOP</text>
-          <text class="hold-role-tag hold-role-start" wx:elif="{{selectedHold.role === 'start'}}">起步</text>
-          <text class="strip-hold-type">{{selectedHold.typeLabel}}</text>
-        </view>
-        <view class="strip-close" bindtap="clearSelectedHold">×</view>
-      </view>
-
-      <!-- 第一行：支点抓握位置选择（与 3D 支点表面发光点同步） -->
-      <view class="strip-pills-row">
-        <text class="row-tag">抓位</text>
-        <view class="pills-scroll">
-          <view
-            wx:for="{{selectedHold.spots}}"
-            wx:key="id"
-            class="micro-pill {{selectedSpotId === item.id ? 'micro-pill-spot' : ''}}"
-            data-spot="{{item.id}}"
-            bindtap="selectGripSpot"
-          >{{item.label}}</view>
-        </view>
-      </view>
-
-      <!-- 第二行：手型（或脚法）选择 + 立即发力动作键 -->
-      <view class="strip-pills-row">
-        <text class="row-tag">{{isHandActive ? '手型' : '脚法'}}</text>
-        <view class="pills-scroll">
-          <block wx:if="{{isHandActive}}">
-            <view
-              wx:for="{{handGrips}}"
-              wx:key="id"
-              class="micro-pill {{selectedGripId === item.id ? 'micro-pill-grip' : ''}}"
-              data-grip="{{item.id}}"
-              bindtap="selectGripType"
-            >{{item.name}}</view>
-          </block>
-          <block wx:else>
-            <view
-              wx:for="{{footTechs}}"
-              wx:key="id"
-              class="micro-pill {{selectedGripId === item.id ? 'micro-pill-grip' : ''}}"
-              data-grip="{{item.id}}"
-              bindtap="selectGripType"
-            >{{item.name}}</view>
-          </block>
-        </view>
-
-        <view
-          class="grab-exec-btn"
-          hover-class="pill-active"
-          bindtap="confirmLimbMove"
-        >{{actionBtnText}}</view>
-      </view>
-    </view>
-
-    <!-- 左右分置操控底座：左拇指重心盘 + 右拇指四肢选择与快捷操作 -->
+    <!-- 左右分置操控底座：左拇指重心盘 + 右拇指放大版四肢选择与快捷操作 -->
     <view class="dock-corners">
       <!-- 左下：WXS 零延迟半透明重心微调盘 -->
       <view class="cog-widget">

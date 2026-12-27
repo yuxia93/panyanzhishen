@@ -14,11 +14,11 @@ const routesData = require('./routes-data');
 const LIMB_KEYS = ['LH', 'RH', 'LF', 'RF'];
 const LIMB_CN = { LH: '左手', RH: '右手', LF: '左脚', RF: '右脚' };
 
-// 真实人体比例（1.75m）
-const UPPER_ARM = 0.30;
-const FORE_ARM = 0.33;
-const THIGH_LEN = 0.43;
-const CALF_LEN = 0.43;
+// 真实人体比例（1.75m，含肩至指尖真实臂长 0.73m）
+const UPPER_ARM = 0.34;
+const FORE_ARM = 0.39;
+const THIGH_LEN = 0.44;
+const CALF_LEN = 0.44;
 const TORSO_LEN = 0.49;
 
 // 物理最大可触达臂展/腿长
@@ -206,10 +206,31 @@ class BoulderPhysics {
 
   _applySpotSurfacePos(outVec3, hold, spot, isHand) {
     // 将手掌/鞋尖外移到支点表面外侧，彻底杜绝穿入支点模型内部
-    const surfOffset = isHand ? 0.028 : 0.020;
+    const surfOffset = isHand ? 0.036 : 0.028;
     outVec3[0] = spot.wx + hold.nx * surfOffset;
     outVec3[1] = spot.wy + hold.ny * surfOffset;
     outVec3[2] = spot.wz + hold.nz * surfOffset;
+  }
+
+  /**
+   * 为指定支点的指定抓握位置自动挑选最佳手型/脚法（选取该抓位受力极限最高的握法）
+   */
+  pickBestGripForSpot(hold, spot, isHand) {
+    if (!spot) return isHand ? 'half' : 'edge';
+    const table = isHand ? spot.grips : spot.feet;
+    if (!table) return isHand ? 'half' : 'edge';
+    let bestId = isHand ? 'half' : 'edge';
+    let bestForce = -1;
+    const keys = Object.keys(table);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const f = Number(table[k]) || 0;
+      if (f > bestForce) {
+        bestForce = f;
+        bestId = k;
+      }
+    }
+    return bestId;
   }
 
   _snapLimbTo(limbKey, holdId, spotId, grip) {
@@ -315,12 +336,14 @@ class BoulderPhysics {
     });
     if (this.history.length > 24) this.history.shift();
 
+    // 自动采用该支点此抓握位置的最佳手型/脚法
+    const resolvedGrip = gripId || this.pickBestGripForSpot(hold, spot, limb.isHand);
     const isSameSpot = limb.holdId === hold.id && limb.spotId === spot.id;
     const isDyno = dist > staticLim;
 
     // 仅原地换手型/脚法
-    if (isSameSpot && limb.grip !== gripId) {
-      limb.grip = gripId;
+    if (isSameSpot && limb.grip !== resolvedGrip) {
+      limb.grip = resolvedGrip;
       limb.baseMaxForce = this._getSpotMaxForce(spot, limb.isHand, limb.grip);
       this.hasStartedMove = true;
       if (this.mode === 'real') {
@@ -333,7 +356,7 @@ class BoulderPhysics {
     limb.fromPos.set(limb.currPos);
     limb.holdId = hold.id;
     limb.spotId = spot.id;
-    limb.grip = gripId || limb.grip;
+    limb.grip = resolvedGrip;
     limb.holdType = hold.type;
     limb.holdTypeLabel = hold.typeLabel;
     limb.holdRole = hold.role;
@@ -454,10 +477,25 @@ class BoulderPhysics {
   }
 
   /**
-   * 强制任何关节都严格位于 3D 岩壁外侧，绝不穿墙
+   * 强制任何身体部位严格位于 3D 岩壁及所有凸出支点的外侧，彻底杜绝穿墙或胸腹/膝盖穿入岩点
    */
   _clampOutOfWall(vec3, clearance) {
-    const minZ = this._getWallZAt(vec3[1]) + clearance;
+    let minZ = this._getWallZAt(vec3[1]) + clearance;
+    if (this.route && this.route.holds) {
+      const holds = this.route.holds;
+      for (let i = 0; i < holds.length; i++) {
+        const h = holds[i];
+        const dx = vec3[0] - h.x;
+        const dy = vec3[1] - h.y;
+        const avoidR = Math.max(h.scale[0], h.scale[1]) * 0.95 + clearance * 0.45;
+        if (dx * dx + dy * dy < avoidR * avoidR) {
+          const holdFrontZ = h.z + h.scale[2] * 0.78 + clearance * 0.55;
+          if (holdFrontZ > minZ) {
+            minZ = holdFrontZ;
+          }
+        }
+      }
+    }
     if (vec3[2] < minZ) {
       vec3[2] = minZ;
     }
