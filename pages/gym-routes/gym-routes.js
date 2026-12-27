@@ -25,9 +25,14 @@ Page({
     canAddCurrentGym: false,
 
     typeFilter: 'all', // 'all' | 'boulder' | 'lead'
+    gradeFilter: '', // '' 表示全部难度
+    gradeFilterIndex: 0,
+    gradeFilterValues: [''],
+    gradeFilterLabels: ['全部难度'],
     loading: true,
     routes: [],
     filteredRoutes: [],
+    imageUrlMap: {},
     joiningId: '',
 
     // 岩馆管理员发布 / 编辑线路弹窗
@@ -64,17 +69,50 @@ Page({
     wx.stopPullDownRefresh();
   },
 
-  applyFilteredRoutes(routes, typeFilter) {
+  applyFilteredRoutes(routes, typeFilter, gradeFilter) {
     const list = Array.isArray(routes) ? routes : [];
-    const f = typeFilter || this.data.typeFilter || 'all';
-    const filtered = f === 'boulder'
+    const f = typeFilter !== undefined ? typeFilter : (this.data.typeFilter || 'all');
+    const byType = f === 'boulder'
       ? list.filter((r) => r.routeType !== 'lead')
       : f === 'lead'
         ? list.filter((r) => r.routeType === 'lead')
         : list;
+
+    // 统计当前类型下各难度的线路数并按标准等级顺序排列
+    const gradeOrder = [...storage.BOULDER_GRADES, ...storage.ROUTE_GRADES];
+    const countMap = {};
+    byType.forEach((r) => {
+      const g = String((r && r.grade) || '').trim();
+      if (g) countMap[g] = (countMap[g] || 0) + 1;
+    });
+    const presentGrades = Object.keys(countMap).sort((a, b) => {
+      const ia = gradeOrder.indexOf(a);
+      const ib = gradeOrder.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b);
+    });
+
+    const gradeFilterValues = [''].concat(presentGrades);
+    const gradeFilterLabels = [`全部难度 (${byType.length})`].concat(
+      presentGrades.map((g) => `${g} (${countMap[g]})`)
+    );
+
+    const reqGrade = gradeFilter !== undefined ? gradeFilter : (this.data.gradeFilter || '');
+    const activeGrade = reqGrade && countMap[reqGrade] ? reqGrade : '';
+    const gradeFilterIndex = activeGrade ? Math.max(0, gradeFilterValues.indexOf(activeGrade)) : 0;
+    const filtered = activeGrade
+      ? byType.filter((r) => String((r && r.grade) || '').trim() === activeGrade)
+      : byType;
+
     this.setData({
       routes: list,
       typeFilter: f,
+      gradeFilter: activeGrade,
+      gradeFilterIndex,
+      gradeFilterValues,
+      gradeFilterLabels,
       filteredRoutes: filtered
     });
   },
@@ -100,6 +138,7 @@ Page({
         loading: false
       });
       this.applyFilteredRoutes(routes, this.data.typeFilter);
+      this._hydrateRouteImageUrls(routes);
     } catch (err) {
       console.warn('[gym-routes] loadGymRoutes failed:', err);
       this.setData({ loading: false });
@@ -113,14 +152,22 @@ Page({
     this.setData({
       selectedGym: gym,
       canAddCurrentGym: this.data.approvedGyms.includes(gym),
-      typeFilter: 'all'
+      typeFilter: 'all',
+      gradeFilter: '',
+      gradeFilterIndex: 0
     });
     this.loadGymRoutes();
   },
 
   setTypeFilter(e) {
     const type = e.currentTarget.dataset.type || 'all';
-    this.applyFilteredRoutes(this.data.routes, type);
+    this.applyFilteredRoutes(this.data.routes, type, this.data.gradeFilter);
+  },
+
+  onGradeFilterChange(e) {
+    const idx = Number(e.detail.value) || 0;
+    const val = (this.data.gradeFilterValues || [''])[idx] || '';
+    this.applyFilteredRoutes(this.data.routes, this.data.typeFilter, val);
   },
 
   async previewRouteImage(e) {
@@ -315,10 +362,14 @@ Page({
     const seq = ++this._recognizeSeq;
     this.setData({ recognizingImage: true, recognizeHint: '正在自动识别画圈岩点颜色与贴条难度...' });
     try {
+      const httpsUrl = fileID.startsWith('cloud://')
+        ? await cloud.resolveCloudHttpsUrl(fileID)
+        : '';
       const res = await social.recognizeRouteImage(
         fileID,
         this.data.selectedGym,
-        this.data.addForm.routeType
+        this.data.addForm.routeType,
+        httpsUrl
       );
       if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
 
@@ -352,7 +403,10 @@ Page({
 
       patch.recognizeHint = parts.length > 0
         ? `已自动识别：${parts.join(' · ')}，可手动修改`
-        : '未识别出明确岩点/贴条，已使用默认值，可手动修改';
+        : (res && res.reason ? `${res.reason}（可手动修改）` : '未识别出明确岩点/贴条，已使用默认值，可手动修改');
+      if (parts.length === 0 && res && res.reason) {
+        console.warn('[gym-routes] recognizeRouteImage reason:', res.reason);
+      }
       this.setData(patch);
     } catch (err) {
       if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
@@ -382,14 +436,23 @@ Page({
         wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
+          const localMapPatch = {};
           const uploaded = await Promise.all(
-            files.map((f) => cloud.uploadImage(f.tempFilePath, 'gym-route'))
+            files.map(async (f) => {
+              const fileID = await cloud.uploadImage(f.tempFilePath, 'gym-route');
+              if (fileID && f.tempFilePath) {
+                cloud.primeImageUrlCache(fileID, f.tempFilePath);
+                localMapPatch[fileID] = f.tempFilePath;
+              }
+              return fileID;
+            })
           );
           const valid = uploaded.filter(Boolean);
           const hadImagesBefore = this.data.addForm.images.length > 0;
           this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
           this.setData({
-            'addForm.images': [...this.data.addForm.images, ...valid]
+            'addForm.images': [...this.data.addForm.images, ...valid],
+            imageUrlMap: { ...this.data.imageUrlMap, ...localMapPatch }
           });
           if (!hadImagesBefore && valid.length > 0 && !this.data.editingRouteId) {
             this._autoRecognizeUploadedImage(valid[0]);
@@ -484,6 +547,21 @@ Page({
       icon: ok ? 'success' : 'none',
       duration: ok ? 1600 : 2600
     });
+  },
+
+  async _hydrateRouteImageUrls(routes) {
+    const urls = [];
+    (routes || []).forEach((r) => {
+      if (r && r.creatorAvatar) urls.push(r.creatorAvatar);
+      if (r && Array.isArray(r.images)) {
+        r.images.forEach((u) => { if (u) urls.push(u); });
+      }
+    });
+    if (urls.length === 0) return;
+    const resolvedMap = await cloud.resolveImageUrlMap(urls);
+    if (Object.keys(resolvedMap).length > 0) {
+      this.setData({ imageUrlMap: { ...this.data.imageUrlMap, ...resolvedMap } });
+    }
   },
 
   noop() {}

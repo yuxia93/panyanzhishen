@@ -126,9 +126,10 @@ function postJsonHttps(urlStr, headers, bodyObj, timeoutMs = 15000) {
   });
 }
 
-async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boulder') {
+async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boulder', passedImageUrl = '') {
   const fid = String(fileID || '').trim();
-  if (!fid) {
+  const directUrl = String(passedImageUrl || '').trim();
+  if (!fid && !directUrl) {
     return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '缺少图片' };
   }
 
@@ -137,20 +138,41 @@ async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boul
     return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '未配置视觉模型密钥' };
   }
 
-  let imageUrl = fid;
-  if (fid.startsWith('cloud://')) {
+  // 优先级 1：直接使用前端 wx.cloud.getTempFileURL 换好的公网 HTTPS 临时链接（绕开服务端 PostgreSQL 环境限制）
+  let imageUrl = /^https:\/\//i.test(directUrl) ? directUrl : '';
+
+  // 优先级 2：若未传 HTTPS 链接且是 cloud://，尝试服务端 getTempFileURL
+  if (!imageUrl && fid.startsWith('cloud://')) {
     try {
       const urlRes = await cloud.getTempFileURL({ fileList: [fid] });
       const item = urlRes && Array.isArray(urlRes.fileList) ? urlRes.fileList[0] : null;
       if (item && item.tempFileURL) {
         imageUrl = item.tempFileURL;
-      } else {
-        return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '无法获取图片临时链接' };
       }
     } catch (e) {
-      console.warn('[dbOps] recognizeRouteImage getTempFileURL failed:', e);
-      return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '获取图片链接失败' };
+      console.warn('[dbOps] recognizeRouteImage getTempFileURL fallback to downloadFile:', e && e.message ? e.message : e);
     }
+  }
+
+  // 优先级 3：兜底通过云端内网 downloadFile 转 base64 data URL 传给千问 VL
+  if (!imageUrl && fid.startsWith('cloud://')) {
+    try {
+      const dlRes = await cloud.downloadFile({ fileID: fid });
+      if (dlRes && dlRes.fileContent && dlRes.fileContent.length > 0) {
+        const mime = /\.png(\?.*)?$/i.test(fid) ? 'image/png' : /\.webp(\?.*)?$/i.test(fid) ? 'image/webp' : 'image/jpeg';
+        imageUrl = `data:${mime};base64,${dlRes.fileContent.toString('base64')}`;
+      }
+    } catch (e) {
+      console.warn('[dbOps] recognizeRouteImage downloadFile failed:', e && e.message ? e.message : e);
+    }
+  }
+
+  if (!imageUrl && /^https?:\/\//i.test(fid)) {
+    imageUrl = fid;
+  }
+
+  if (!imageUrl) {
+    return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '无法读取云存储图片，请检查云函数权限' };
   }
 
   const tapeMap = getGymTapeGradeMapServer(gym);
@@ -229,14 +251,25 @@ async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boul
       confidence
     };
   } catch (err) {
-    console.warn('[dbOps] recognizeRouteImage failed:', err && err.message ? err.message : err);
+    const errMsg = String((err && err.message) || err || '');
+    console.warn('[dbOps] recognizeRouteImage failed:', errMsg);
+    let reason = '识别超时或失败，已使用默认值';
+    if (errMsg.includes('HTTP 401') || errMsg.includes('InvalidApiKey')) {
+      reason = '千问 API Key 无效或未开通(401)';
+    } else if (errMsg.includes('HTTP 403')) {
+      reason = '千问模型无访问权限(403)';
+    } else if (errMsg.includes('HTTP 429')) {
+      reason = '千问调用频率或额度受限(429)';
+    } else if (errMsg.includes('超时')) {
+      reason = '视觉识别请求超时';
+    }
     return {
       code: 0,
       recognized: false,
       colorName: '',
       tapeColor: '',
       grade: '',
-      reason: '识别超时或失败，已使用默认值'
+      reason
     };
   }
 }
@@ -2308,7 +2341,7 @@ exports.main = async (event = {}) => {
     case 'joinGymRouteToSphere':
       return joinGymRouteToSphere(myOpenid, event.gymRouteId);
     case 'recognizeRouteImage':
-      return recognizeRouteImage(myOpenid, event.fileID, event.gym, event.routeType);
+      return recognizeRouteImage(myOpenid, event.fileID, event.gym, event.routeType, event.imageUrl);
     // 好友 / 留言（体验版 play 兼容）
     case 'listFriends':
       return listFriends(myOpenid);

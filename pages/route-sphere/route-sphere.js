@@ -173,6 +173,7 @@ Page({
     pendingRoutes: [],
     completedRoutes: [],
     filteredCompletedRoutes: [],
+    imageUrlMap: {},
 
     // 收集册书本状态
     showCollectionModal: false,
@@ -473,7 +474,9 @@ Page({
         social.listMyRoutes(),
         social.getStickerBoard().catch(() => null)
       ]);
-      this.applyRouteLists(routesRes.routes || []);
+      const loadedRoutes = routesRes.routes || [];
+      this.applyRouteLists(loadedRoutes);
+      this._hydrateRouteImageUrls(loadedRoutes);
       if (stickerRes && stickerRes.stickerBoard) {
         this.applyStickerBoardState(stickerRes.stickerBoard, 0);
       }
@@ -1162,10 +1165,14 @@ Page({
     const seq = (this._recognizeSeq = (this._recognizeSeq || 0) + 1);
     this.setData({ recognizingImage: true, recognizeHint: '正在自动识别画圈岩点颜色与贴条难度...' });
     try {
+      const httpsUrl = fileID.startsWith('cloud://')
+        ? await cloud.resolveCloudHttpsUrl(fileID)
+        : '';
       const res = await social.recognizeRouteImage(
         fileID,
         this.data.addForm.gym,
-        this.data.addForm.routeType
+        this.data.addForm.routeType,
+        httpsUrl
       );
       if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
 
@@ -1199,7 +1206,10 @@ Page({
 
       patch.recognizeHint = parts.length > 0
         ? `已自动识别：${parts.join(' · ')}，可手动修改`
-        : '未识别出明确岩点/贴条，已使用默认值，可手动修改';
+        : (res && res.reason ? `${res.reason}（可手动修改）` : '未识别出明确岩点/贴条，已使用默认值，可手动修改');
+      if (parts.length === 0 && res && res.reason) {
+        console.warn('[route-sphere] recognizeRouteImage reason:', res.reason);
+      }
       this.setData(patch);
     } catch (err) {
       if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
@@ -1229,14 +1239,23 @@ Page({
         wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
+          const localMapPatch = {};
           const uploaded = await Promise.all(
-            files.map((f) => cloud.uploadImage(f.tempFilePath, 'route'))
+            files.map(async (f) => {
+              const fileID = await cloud.uploadImage(f.tempFilePath, 'route');
+              if (fileID && f.tempFilePath) {
+                cloud.primeImageUrlCache(fileID, f.tempFilePath);
+                localMapPatch[fileID] = f.tempFilePath;
+              }
+              return fileID;
+            })
           );
           const valid = uploaded.filter(Boolean);
           const hadImagesBefore = this.data.addForm.images.length > 0;
           this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
           this.setData({
-            'addForm.images': [...this.data.addForm.images, ...valid]
+            'addForm.images': [...this.data.addForm.images, ...valid],
+            imageUrlMap: { ...this.data.imageUrlMap, ...localMapPatch }
           });
           if (!hadImagesBefore && valid.length > 0) {
             this._autoRecognizeUploadedImage(valid[0]);
@@ -1593,6 +1612,21 @@ Page({
       wx.showToast({ title: msg, icon: 'none', duration: 2200 });
     } finally {
       this.setData({ placingSticker: false });
+    }
+  },
+
+  async _hydrateRouteImageUrls(routes) {
+    const urls = [];
+    (routes || []).forEach((r) => {
+      if (r && r.creatorAvatar) urls.push(r.creatorAvatar);
+      if (r && Array.isArray(r.images)) {
+        r.images.forEach((u) => { if (u) urls.push(u); });
+      }
+    });
+    if (urls.length === 0) return;
+    const resolvedMap = await cloud.resolveImageUrlMap(urls);
+    if (Object.keys(resolvedMap).length > 0) {
+      this.setData({ imageUrlMap: { ...this.data.imageUrlMap, ...resolvedMap } });
     }
   },
 

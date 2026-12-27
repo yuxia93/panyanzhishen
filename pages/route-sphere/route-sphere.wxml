@@ -129,7 +129,7 @@
       </view>
 
       <view class="detail-creator-row">
-        <image class="creator-avatar" src="{{selectedRoute.creatorAvatar}}" mode="aspectFill" />
+        <image class="creator-avatar" src="{{imageUrlMap[selectedRoute.creatorAvatar] || selectedRoute.creatorAvatar}}" lazy-load="true" mode="aspectFill" />
         <text class="creator-text">创建人：{{selectedRoute.creatorNickname}}</text>
       </view>
 
@@ -141,7 +141,8 @@
               wx:for="{{selectedRoute.images}}"
               wx:key="*this"
               class="detail-img"
-              src="{{item}}"
+              src="{{imageUrlMap[item] || item}}"
+              lazy-load="true"
               mode="aspectFill"
               data-url="{{item}}"
               bindtap="previewRouteImage"
@@ -291,7 +292,7 @@
           <text class="form-lbl">线路照片（选填，最多 3 张）</text>
           <view class="add-img-grid">
             <view wx:for="{{addForm.images}}" wx:key="*this" class="add-img-wrap">
-              <image class="add-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
+              <image class="add-img" src="{{imageUrlMap[item] || item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
               <view class="add-img-del" data-idx="{{index}}" bindtap="removeAddImage">×</view>
             </view>
             <view wx:if="{{addForm.images.length < 3}}" class="add-img-btn" bindtap="chooseAddImages">
@@ -449,7 +450,8 @@
                   <image
                     wx:if="{{item.images && item.images.length > 0}}"
                     class="book-thumb"
-                    src="{{item.images[0]}}"
+                    src="{{imageUrlMap[item.images[0]] || item.images[0]}}"
+                    lazy-load="true"
                     mode="aspectFill"
                   />
                   <view wx:else class="book-thumb-placeholder">

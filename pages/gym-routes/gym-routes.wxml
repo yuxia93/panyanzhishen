@@ -19,28 +19,42 @@
 
   <!-- 筛选 + 岩馆管理员发布入口 -->
   <view class="toolbar-row">
-    <view class="type-filters">
-      <view
-        class="filter-pill {{typeFilter === 'all' ? 'filter-pill-active' : ''}}"
-        data-type="all"
-        bindtap="setTypeFilter"
-      >全部</view>
-      <view
-        class="filter-pill {{typeFilter === 'boulder' ? 'filter-pill-active' : ''}}"
-        data-type="boulder"
-        bindtap="setTypeFilter"
-      >抱石</view>
-      <view
-        class="filter-pill {{typeFilter === 'lead' ? 'filter-pill-active' : ''}}"
-        data-type="lead"
-        bindtap="setTypeFilter"
-      >难度</view>
+    <view class="toolbar-filters">
+      <view class="type-filters">
+        <view
+          class="filter-pill {{typeFilter === 'all' ? 'filter-pill-active' : ''}}"
+          data-type="all"
+          bindtap="setTypeFilter"
+        >全部</view>
+        <view
+          class="filter-pill {{typeFilter === 'boulder' ? 'filter-pill-active' : ''}}"
+          data-type="boulder"
+          bindtap="setTypeFilter"
+        >抱石</view>
+        <view
+          class="filter-pill {{typeFilter === 'lead' ? 'filter-pill-active' : ''}}"
+          data-type="lead"
+          bindtap="setTypeFilter"
+        >难度</view>
+      </view>
+
+      <picker
+        mode="selector"
+        range="{{gradeFilterLabels}}"
+        value="{{gradeFilterIndex}}"
+        bindchange="onGradeFilterChange"
+      >
+        <view class="grade-filter-pill {{gradeFilter ? 'grade-filter-pill-active' : ''}}">
+          <text class="grade-filter-txt">{{gradeFilter || '全部难度'}}</text>
+          <text class="grade-filter-arrow">▾</text>
+        </view>
+      </picker>
     </view>
 
     <view wx:if="{{canAddCurrentGym}}" class="admin-add-btn" bindtap="openAddModal">
-      + 发布认证线路
+      + 发布线路
     </view>
-    <text wx:else class="route-total-hint">{{filteredRoutes.length}} 条认证线路</text>
+    <text wx:else class="route-total-hint">{{filteredRoutes.length}} 条</text>
   </view>
 
   <!-- 管理员身份提示条 -->
@@ -80,7 +94,8 @@
           wx:for-item="imgUrl"
           wx:key="*this"
           class="rc-img"
-          src="{{imgUrl}}"
+          src="{{imageUrlMap[imgUrl] || imgUrl}}"
+          lazy-load="true"
           mode="aspectFill"
           data-urls="{{item.images}}"
           data-current="{{imgUrl}}"
@@ -95,7 +110,7 @@
 
       <view class="rc-foot">
         <view class="rc-creator">
-          <image class="rc-creator-avatar" src="{{item.creatorAvatar}}" mode="aspectFill" />
+          <image class="rc-creator-avatar" src="{{imageUrlMap[item.creatorAvatar] || item.creatorAvatar}}" lazy-load="true" mode="aspectFill" />
           <text class="rc-creator-txt">{{item.creatorNickname}} · {{item.date}}</text>
         </view>
 
@@ -201,7 +216,7 @@
           <text class="form-lbl">线路照片（选填，最多 3 张）</text>
           <view class="add-img-grid">
             <view wx:for="{{addForm.images}}" wx:key="*this" class="add-img-wrap">
-              <image class="add-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
+              <image class="add-img" src="{{imageUrlMap[item] || item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
               <view class="add-img-del" data-idx="{{index}}" bindtap="removeAddImage">×</view>
             </view>
             <view wx:if="{{addForm.images.length < 3}}" class="add-img-btn" bindtap="chooseAddImages">

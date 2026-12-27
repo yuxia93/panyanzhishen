@@ -54,17 +54,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 10rpx;
   margin-bottom: 14rpx;
+}
+
+.toolbar-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  flex: 1;
+  min-width: 0;
 }
 
 .type-filters {
   display: flex;
-  gap: 8rpx;
+  gap: 6rpx;
 }
 
 .filter-pill {
-  padding: 8rpx 20rpx;
+  padding: 8rpx 16rpx;
   border-radius: 999rpx;
   background-color: #FFFFFF;
   border: 1rpx solid #DCEAE6;
@@ -79,13 +88,46 @@
   font-weight: 500;
 }
 
+.grade-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background-color: #FFFFFF;
+  border: 1rpx solid #DCEAE6;
+  font-size: 22rpx;
+  color: #475569;
+}
+
+.grade-filter-pill-active {
+  background-color: #E6F8F4;
+  border-color: #0D9488;
+  color: #0F766E;
+  font-weight: 600;
+}
+
+.grade-filter-txt {
+  line-height: 1.2;
+}
+
+.grade-filter-arrow {
+  font-size: 20rpx;
+  color: #7A8B99;
+}
+
+.grade-filter-pill-active .grade-filter-arrow {
+  color: #0F766E;
+}
+
 .admin-add-btn {
-  padding: 10rpx 22rpx;
+  padding: 10rpx 20rpx;
   border-radius: 999rpx;
   background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
   color: #FFFFFF;
-  font-size: 23rpx;
+  font-size: 22rpx;
   font-weight: 500;
+  flex-shrink: 0;
   box-shadow: 0 6rpx 14rpx rgba(217, 119, 6, 0.22);
 }
 

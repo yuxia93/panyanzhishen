@@ -230,7 +230,7 @@
           <text class="field-lbl">上传线路图 / 打卡照（最多 6 张）</text>
           <view class="img-grid">
             <view wx:for="{{logForm.images}}" wx:key="*this" class="img-thumb-wrap">
-              <image class="img-thumb" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewDraftImage" />
+              <image class="img-thumb" src="{{imageUrlMap[item] || item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewDraftImage" />
               <view class="img-remove" data-idx="{{index}}" bindtap="removeDraftImage">×</view>
             </view>
             <view wx:if="{{logForm.images.length < 6}}" class="img-add-box" bindtap="chooseImages">
@@ -327,7 +327,8 @@
           wx:for-item="imgUrl"
           wx:key="*this"
           class="log-img"
-          src="{{imgUrl}}"
+          src="{{imageUrlMap[imgUrl] || imgUrl}}"
+          lazy-load="true"
           mode="aspectFill"
           data-current="{{imgUrl}}"
           data-urls="{{item.images}}"

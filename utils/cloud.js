@@ -141,8 +141,10 @@ async function ensureImageUnderLimit(tempFilePath, folder = 'uploads', maxBytes)
 
   let currentPath = tempFilePath;
   let currentSize = await getLocalFileSize(currentPath);
+  // iPhone 原图可能为 .heic/.heif，在安卓端/部分 WebView 中无法渲染，需转为高画质 .jpg
+  const isWebSafeFormat = /\.(jpe?g|png|webp)(\?.*)?$/i.test(String(currentPath || ''));
 
-  if (currentSize > 0 && currentSize <= limitBytes) {
+  if (currentSize > 0 && currentSize <= limitBytes && isWebSafeFormat) {
     return currentPath;
   }
 
@@ -239,29 +241,101 @@ async function uploadImage(tempFilePath, folder = 'uploads') {
   return res.fileID;
 }
 
+const TEMP_URL_TTL_MS = 45 * 60 * 1000; // 临时 HTTPS 链接缓存 45 分钟
+const tempUrlCache = {};
+
 /**
- * 将包含 cloud:// 的图片列表转为可被 wx.previewImage 稳定加载的临时 HTTPS 链接
+ * 上传后立即将 cloud:// 映射到刚选中的本地临时文件，实现弹窗缩略图 0ms 瞬时展示
+ */
+function primeImageUrlCache(fileID, localOrHttpsUrl) {
+  if (typeof fileID === 'string' && fileID.startsWith('cloud://') && localOrHttpsUrl) {
+    tempUrlCache[fileID] = {
+      url: localOrHttpsUrl,
+      expiresAt: Date.now() + TEMP_URL_TTL_MS
+    };
+  }
+}
+
+/**
+ * 批量将 cloud:// 转为稳定的临时 HTTPS 链接映射表（带 45 分钟内存缓存 + 50 条分批）
+ */
+async function resolveImageUrlMap(urls = []) {
+  const map = {};
+  if (!Array.isArray(urls) || urls.length === 0) return map;
+
+  const now = Date.now();
+  const missingSet = new Set();
+  urls.forEach((u) => {
+    if (typeof u !== 'string' || !u.startsWith('cloud://')) return;
+    const cached = tempUrlCache[u];
+    if (cached && cached.url && cached.expiresAt > now) {
+      map[u] = cached.url;
+    } else {
+      missingSet.add(u);
+    }
+  });
+
+  const missing = Array.from(missingSet);
+  if (missing.length === 0 || !initCloud()) {
+    return map;
+  }
+
+  // 微信 getTempFileURL 单次最多 50 个 fileID，分批并行请求
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
+    const chunk = missing.slice(i, i + CHUNK_SIZE);
+    try {
+      const res = await wx.cloud.getTempFileURL({ fileList: chunk });
+      ((res && res.fileList) || []).forEach((item) => {
+        if (item && item.fileID && item.tempFileURL) {
+          tempUrlCache[item.fileID] = {
+            url: item.tempFileURL,
+            expiresAt: Date.now() + TEMP_URL_TTL_MS
+          };
+          map[item.fileID] = item.tempFileURL;
+        }
+      });
+    } catch (e) {
+      console.warn('[cloud] getTempFileURL chunk failed:', e);
+    }
+  }
+  return map;
+}
+
+/**
+ * 强制向微信云存储换取真实可公网访问的 https:// 临时链接（跳过本地 wxfile:// 预览缓存）
+ */
+async function resolveCloudHttpsUrl(fileID) {
+  if (typeof fileID !== 'string' || !fileID.startsWith('cloud://') || !initCloud()) {
+    return /^https:\/\//i.test(String(fileID || '')) ? fileID : '';
+  }
+  const cached = tempUrlCache[fileID];
+  if (cached && /^https:\/\//i.test(cached.url) && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
+  try {
+    const res = await wx.cloud.getTempFileURL({ fileList: [fileID] });
+    const item = res && Array.isArray(res.fileList) ? res.fileList[0] : null;
+    if (item && item.tempFileURL && /^https:\/\//i.test(item.tempFileURL)) {
+      tempUrlCache[fileID] = {
+        url: item.tempFileURL,
+        expiresAt: Date.now() + TEMP_URL_TTL_MS
+      };
+      return item.tempFileURL;
+    }
+  } catch (e) {
+    console.warn('[cloud] resolveCloudHttpsUrl failed:', e);
+  }
+  return '';
+}
+
+/**
+ * 将包含 cloud:// 的图片列表转为可被 wx.previewImage / <image> 稳定加载的临时 HTTPS 链接
  */
 async function resolveImageUrls(urls = []) {
   if (!Array.isArray(urls) || urls.length === 0) return [];
-  const cloudIds = urls.filter((u) => typeof u === 'string' && u.startsWith('cloud://'));
-  if (cloudIds.length === 0 || !initCloud()) {
-    return urls;
-  }
-
-  try {
-    const res = await wx.cloud.getTempFileURL({ fileList: cloudIds });
-    const map = {};
-    ((res && res.fileList) || []).forEach((item) => {
-      if (item && item.fileID && item.tempFileURL) {
-        map[item.fileID] = item.tempFileURL;
-      }
-    });
-    return urls.map((u) => map[u] || u);
-  } catch (e) {
-    console.warn('[cloud] getTempFileURL failed:', e);
-    return urls;
-  }
+  const map = await resolveImageUrlMap(urls);
+  return urls.map((u) => map[u] || u);
 }
 
 /**
@@ -316,6 +390,9 @@ module.exports = {
   getDB,
   ensureImageUnderLimit,
   uploadImage,
+  primeImageUrlCache,
+  resolveCloudHttpsUrl,
+  resolveImageUrlMap,
   resolveImageUrls,
   deleteCloudFiles,
   formatCloudError
