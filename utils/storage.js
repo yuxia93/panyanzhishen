@@ -48,6 +48,38 @@ const LOAD_OPTIONS = ['自重', '+5kg', '+10kg', '+15kg', '+20kg', '+25kg', '-5k
 
 const PRESET_GYMS = ['岩舞者', '菁英', 'MCC', '猫王', '在野', '岩趣'];
 
+// 各岩馆抱石「贴条颜色 -> 难度等级」对应表（可按各馆实际定线规则随时维护）
+const DEFAULT_TAPE_GRADE_MAP = [
+  { tapeColor: '白色', label: '白条', hex: '#F3F4F6', border: '#D1D5DB', grade: 'V0' },
+  { tapeColor: '橙色', label: '橙条', hex: '#F97316', border: '#EA580C', grade: 'V1' },
+  { tapeColor: '黄色', label: '黄条', hex: '#FACC15', border: '#EAB308', grade: 'V2' },
+  { tapeColor: '绿色', label: '绿条', hex: '#22C55E', border: '#16A34A', grade: 'V3' },
+  { tapeColor: '蓝色', label: '蓝条', hex: '#3B82F6', border: '#2563EB', grade: 'V4' },
+  { tapeColor: '红色', label: '红条', hex: '#EF4444', border: '#DC2626', grade: 'V5' },
+  { tapeColor: '黑色', label: '黑条', hex: '#1F2937', border: '#111827', grade: 'V6' },
+  { tapeColor: '紫色', label: '紫条', hex: '#A855F7', border: '#9333EA', grade: 'V7' }
+];
+
+const GYM_TAPE_GRADE_MAPS = {
+  '岩舞者': DEFAULT_TAPE_GRADE_MAP,
+  '菁英': [
+    { tapeColor: '橙色', label: '橙条', hex: '#F97316', border: '#EA580C', grade: 'V1' },
+    { tapeColor: '黄色', label: '黄条', hex: '#FACC15', border: '#EAB308', grade: 'V3' },
+    { tapeColor: '绿色', label: '绿条', hex: '#22C55E', border: '#16A34A', grade: 'V4' },
+    { tapeColor: '蓝色', label: '蓝条', hex: '#3B82F6', border: '#2563EB', grade: 'V6' }
+  ],
+  'MCC': DEFAULT_TAPE_GRADE_MAP,
+  '猫王': DEFAULT_TAPE_GRADE_MAP,
+  '在野': DEFAULT_TAPE_GRADE_MAP,
+  '岩趣': DEFAULT_TAPE_GRADE_MAP
+};
+
+function getGymTapeGradeMap(gym) {
+  const key = String(gym || '').trim();
+  const list = GYM_TAPE_GRADE_MAPS[key] || DEFAULT_TAPE_GRADE_MAP;
+  return list.map((item) => ({ ...item }));
+}
+
 const AUTO_LOG_NOTE = '（攀岩计划自动打卡）';
 const AUTO_SECRET_LOG_NOTE = '（秘密计划自动打卡）';
 
@@ -880,6 +912,8 @@ module.exports = {
   GRIP_TYPES,
   LOAD_OPTIONS,
   PRESET_GYMS,
+  GYM_TAPE_GRADE_MAPS,
+  getGymTapeGradeMap,
   AUTO_LOG_NOTE,
   DEFAULT_PUBLIC_FIELDS,
   ROUTE_STATUSES,

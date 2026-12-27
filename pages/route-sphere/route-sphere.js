@@ -204,9 +204,12 @@ Page({
     // 新增线路表单
     showAddModal: false,
     submittingAdd: false,
+    recognizingImage: false,
+    recognizeHint: '',
     gymOptions: storage.PRESET_GYMS,
     holdColors: storage.HOLD_COLORS,
     currentGradeOptions: storage.BOULDER_GRADES,
+    currentTapeGradeMap: storage.getGymTapeGradeMap(storage.PRESET_GYMS[0]),
     addGradeIndex: 3,
     addForm: createDefaultAddForm(),
 
@@ -1061,23 +1064,31 @@ Page({
     }
     this._draftUploadedImages = [];
     this._selectedId = '';
+    this._userTouchedColor = false;
+    this._userTouchedGrade = false;
+    this._recognizeSeq = (this._recognizeSeq || 0) + 1;
+    const defForm = createDefaultAddForm();
     this.setData({
       showAddModal: true,
       selectedRoute: null,
       showCollectionModal: false,
+      recognizingImage: false,
+      recognizeHint: '',
       currentGradeOptions: storage.BOULDER_GRADES,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(defForm.gym),
       addGradeIndex: 3,
-      addForm: createDefaultAddForm()
+      addForm: defForm
     });
     this.syncSphereLoop();
   },
 
   closeAddModal() {
+    this._recognizeSeq = (this._recognizeSeq || 0) + 1;
     if (this._draftUploadedImages.length > 0) {
       cloud.deleteCloudFiles(this._draftUploadedImages);
       this._draftUploadedImages = [];
     }
-    this.setData({ showAddModal: false });
+    this.setData({ showAddModal: false, recognizingImage: false, recognizeHint: '' });
     this.syncSphereLoop();
   },
 
@@ -1085,6 +1096,7 @@ Page({
     const type = e.currentTarget.dataset.type === 'lead' ? 'lead' : 'boulder';
     const options = type === 'lead' ? storage.ROUTE_GRADES : storage.BOULDER_GRADES;
     const defaultIdx = type === 'lead' ? Math.min(4, options.length - 1) : Math.min(3, options.length - 1);
+    this._userTouchedGrade = true;
     this.setData({
       currentGradeOptions: options,
       addGradeIndex: defaultIdx,
@@ -1094,18 +1106,41 @@ Page({
   },
 
   pickAddGym(e) {
-    this.setData({ 'addForm.gym': e.currentTarget.dataset.gym });
+    const gym = e.currentTarget.dataset.gym;
+    this.setData({
+      'addForm.gym': gym,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(gym)
+    });
   },
 
   onAddGymInput(e) {
-    this.setData({ 'addForm.gym': e.detail.value });
+    const gym = e.detail.value;
+    this.setData({
+      'addForm.gym': gym,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(gym)
+    });
   },
 
   onAddGradeChange(e) {
     const idx = Number(e.detail.value);
     const grade = this.data.currentGradeOptions[idx] || '';
+    this._userTouchedGrade = true;
     this.setData({
       addGradeIndex: idx,
+      'addForm.grade': grade
+    });
+  },
+
+  pickTapeGrade(e) {
+    const grade = e.currentTarget.dataset.grade;
+    if (!grade) return;
+    const idx = storage.BOULDER_GRADES.indexOf(grade);
+    if (idx < 0) return;
+    this._userTouchedGrade = true;
+    this.setData({
+      currentGradeOptions: storage.BOULDER_GRADES,
+      addGradeIndex: idx,
+      'addForm.routeType': 'boulder',
       'addForm.grade': grade
     });
   },
@@ -1114,11 +1149,66 @@ Page({
     const idx = Number(e.currentTarget.dataset.idx);
     const c = this.data.holdColors[idx];
     if (!c) return;
+    this._userTouchedColor = true;
     this.setData({
       'addForm.colorName': c.name,
       'addForm.colorHex': c.hex,
       'addForm.colorBorder': c.border
     });
+  },
+
+  async _autoRecognizeUploadedImage(fileID) {
+    if (!fileID) return;
+    const seq = (this._recognizeSeq = (this._recognizeSeq || 0) + 1);
+    this.setData({ recognizingImage: true, recognizeHint: '正在自动识别画圈岩点颜色与贴条难度...' });
+    try {
+      const res = await social.recognizeRouteImage(
+        fileID,
+        this.data.addForm.gym,
+        this.data.addForm.routeType
+      );
+      if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
+
+      const patch = { recognizingImage: false };
+      const parts = [];
+
+      if (res && res.colorName && !this._userTouchedColor) {
+        const matched = this.data.holdColors.find((c) => c.name === res.colorName);
+        if (matched) {
+          patch['addForm.colorName'] = matched.name;
+          patch['addForm.colorHex'] = matched.hex;
+          patch['addForm.colorBorder'] = matched.border;
+          parts.push(`${matched.name}岩点`);
+        }
+      }
+
+      if (
+        res &&
+        res.grade &&
+        this.data.addForm.routeType !== 'lead' &&
+        !this._userTouchedGrade
+      ) {
+        const gIdx = storage.BOULDER_GRADES.indexOf(res.grade);
+        if (gIdx >= 0) {
+          patch.currentGradeOptions = storage.BOULDER_GRADES;
+          patch.addGradeIndex = gIdx;
+          patch['addForm.grade'] = res.grade;
+          parts.push(res.tapeColor ? `${res.tapeColor.slice(0, 1)}条(${res.grade})` : res.grade);
+        }
+      }
+
+      patch.recognizeHint = parts.length > 0
+        ? `已自动识别：${parts.join(' · ')}，可手动修改`
+        : '未识别出明确岩点/贴条，已使用默认值，可手动修改';
+      this.setData(patch);
+    } catch (err) {
+      if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
+      console.warn('[route-sphere] recognizeRouteImage failed:', err);
+      this.setData({
+        recognizingImage: false,
+        recognizeHint: '自动识别暂不可用，已使用默认值，可手动修改'
+      });
+    }
   },
 
   onAddRouteDescInput(e) {
@@ -1143,10 +1233,14 @@ Page({
             files.map((f) => cloud.uploadImage(f.tempFilePath, 'route'))
           );
           const valid = uploaded.filter(Boolean);
+          const hadImagesBefore = this.data.addForm.images.length > 0;
           this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
           this.setData({
             'addForm.images': [...this.data.addForm.images, ...valid]
           });
+          if (!hadImagesBefore && valid.length > 0) {
+            this._autoRecognizeUploadedImage(valid[0]);
+          }
         } catch (err) {
           console.error('[route-sphere] uploadImage failed:', err);
           errText = cloud.formatCloudError(err, '图片上传失败');

@@ -1,6 +1,7 @@
 // 云函数入口文件：负责集合初始化、岩圈专属 ID 生成/搜索、关注关系、只读岩友主页及文本内容安全检测
 const cloud = require('wx-server-sdk');
 const crypto = require('crypto');
+const https = require('https');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
@@ -21,6 +22,224 @@ const COLLECTIONS = [
 const MAX_FOLLOWING = 10;
 const MAX_SAVED_ROUTES = 100;
 const PRESET_GYMS = ['岩舞者', '菁英', 'MCC', '猫王', '在野', '岩趣'];
+const VALID_HOLD_COLORS = ['白色', '黄色', '绿色', '蓝色', '红色', '黑色', '紫色', '粉色', '橙色'];
+const VALID_BOULDER_GRADES = [
+  'V0', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6',
+  'V7', 'V8', 'V9', 'V10', 'V11', 'V12', 'V13', 'V14'
+];
+const DEFAULT_TAPE_GRADE_MAP = {
+  白色: 'V0',
+  橙色: 'V1',
+  黄色: 'V2',
+  绿色: 'V3',
+  蓝色: 'V4',
+  红色: 'V5',
+  黑色: 'V6',
+  紫色: 'V7'
+};
+const GYM_TAPE_GRADE_MAPS = {
+  岩舞者: DEFAULT_TAPE_GRADE_MAP,
+  菁英: {
+    橙色: 'V1',
+    黄色: 'V3',
+    绿色: 'V4',
+    蓝色: 'V6'
+  },
+  MCC: DEFAULT_TAPE_GRADE_MAP,
+  猫王: DEFAULT_TAPE_GRADE_MAP,
+  在野: DEFAULT_TAPE_GRADE_MAP,
+  岩趣: DEFAULT_TAPE_GRADE_MAP
+};
+
+function getGymTapeGradeMapServer(gym) {
+  const key = String(gym || '').trim();
+  return GYM_TAPE_GRADE_MAPS[key] || DEFAULT_TAPE_GRADE_MAP;
+}
+
+function normalizeColorName(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  for (let i = 0; i < VALID_HOLD_COLORS.length; i += 1) {
+    const c = VALID_HOLD_COLORS[i];
+    if (s === c || s.includes(c.slice(0, 1))) return c;
+  }
+  const lower = s.toLowerCase();
+  if (lower.includes('white')) return '白色';
+  if (lower.includes('yellow')) return '黄色';
+  if (lower.includes('green')) return '绿色';
+  if (lower.includes('blue')) return '蓝色';
+  if (lower.includes('red')) return '红色';
+  if (lower.includes('black')) return '黑色';
+  if (lower.includes('purple') || lower.includes('violet')) return '紫色';
+  if (lower.includes('pink')) return '粉色';
+  if (lower.includes('orange')) return '橙色';
+  return '';
+}
+
+function normalizeBoulderGrade(raw) {
+  const m = /v\s*(\d{1,2})/i.exec(String(raw || ''));
+  if (!m) return '';
+  const g = `V${Number(m[1])}`;
+  return VALID_BOULDER_GRADES.includes(g) ? g : '';
+}
+
+function postJsonHttps(urlStr, headers, bodyObj, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const payload = Buffer.from(JSON.stringify(bodyObj), 'utf8');
+    const req = https.request(
+      {
+        hostname: u.hostname,
+        port: u.port || 443,
+        path: u.pathname + u.search,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': payload.length,
+          ...headers
+        },
+        timeout: timeoutMs
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (d) => chunks.push(d));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            reject(new Error(`HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
+            return;
+          }
+          try {
+            resolve(JSON.parse(text));
+          } catch (e) {
+            reject(new Error(`Invalid JSON response: ${text.slice(0, 200)}`));
+          }
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('视觉识别请求超时'));
+    });
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
+async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boulder') {
+  const fid = String(fileID || '').trim();
+  if (!fid) {
+    return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '缺少图片' };
+  }
+
+  const apiKey = String(process.env.DASHSCOPE_API_KEY || '').trim();
+  if (!apiKey) {
+    return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '未配置视觉模型密钥' };
+  }
+
+  let imageUrl = fid;
+  if (fid.startsWith('cloud://')) {
+    try {
+      const urlRes = await cloud.getTempFileURL({ fileList: [fid] });
+      const item = urlRes && Array.isArray(urlRes.fileList) ? urlRes.fileList[0] : null;
+      if (item && item.tempFileURL) {
+        imageUrl = item.tempFileURL;
+      } else {
+        return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '无法获取图片临时链接' };
+      }
+    } catch (e) {
+      console.warn('[dbOps] recognizeRouteImage getTempFileURL failed:', e);
+      return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '获取图片链接失败' };
+    }
+  }
+
+  const tapeMap = getGymTapeGradeMapServer(gym);
+  const tapeColors = Object.keys(tapeMap);
+  const tapeDesc = tapeColors.map((c) => `${c}=${tapeMap[c]}`).join('、');
+  const isBoulder = routeType !== 'lead';
+
+  const promptText = [
+    '你是室内攀岩线路图像识别助手。请仔细观察这张攀岩线路照片并提取以下信息：',
+    '1. holdColor（岩点颜色）：如果图片中有用彩色画笔或高亮线条圈出来的岩点，请只识别「被圈出来的岩点本身」的颜色（注意不要把用来画圈的荧光绿/亮色描边线条当成岩点颜色！）；如果画面没有画圈，则识别画面主体线路的岩点颜色。必须从以下 9 个值中选最接近的一个：白色、黄色、绿色、蓝色、红色、黑色、紫色、粉色、橙色；看不清则返回空字符串 ""。',
+    isBoulder
+      ? `2. tapeColor（起步贴条颜色）：寻找最低处起步岩点附近贴在岩壁上的 V 字胶带或难度贴条颜色。当前岩馆「${gym || '默认'}」的贴条颜色与难度对应为：${tapeDesc}。请优先从 [${tapeColors.join('、')}] 中选出最匹配的一项；若没有明显贴条或看不清请返回 ""。`
+      : '2. tapeColor：非抱石线路，直接返回 ""。',
+    isBoulder
+      ? '3. printedGrade（贴条印刷难度）：如果贴条或标牌上清晰印着抱石难度文字（如 V1、V3、V4、V6），请填写对应 V 级，否则返回 ""。'
+      : '3. printedGrade：返回 ""。',
+    '请严格只输出一行合法 JSON，不要包含任何解释文字或 markdown 代码块：',
+    '{"holdColor":"","tapeColor":"","printedGrade":"","confidence":0.85}'
+  ].join('\n');
+
+  const model = String(process.env.DASHSCOPE_VL_MODEL || 'qwen-vl-plus').trim();
+  const endpoint = String(
+    process.env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
+  ).trim();
+
+  try {
+    const resp = await postJsonHttps(
+      endpoint,
+      { Authorization: `Bearer ${apiKey}` },
+      {
+        model,
+        temperature: 0.1,
+        max_tokens: 180,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'image_url', image_url: { url: imageUrl } },
+              { type: 'text', text: promptText }
+            ]
+          }
+        ]
+      },
+      15000
+    );
+
+    const rawContent =
+      resp &&
+      resp.choices &&
+      resp.choices[0] &&
+      resp.choices[0].message &&
+      resp.choices[0].message.content;
+    const text = Array.isArray(rawContent)
+      ? rawContent.map((p) => (p && p.text) || '').join('')
+      : String(rawContent || '');
+
+    const cleaned = text.replace(/```json|```/gi, '').trim();
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { code: 0, recognized: false, colorName: '', tapeColor: '', grade: '', reason: '模型返回格式异常' };
+    }
+    const parsed = JSON.parse(jsonMatch[0]);
+    const colorName = normalizeColorName(parsed.holdColor);
+    const tapeColor = isBoulder ? normalizeColorName(parsed.tapeColor) : '';
+    const mappedGrade = isBoulder && tapeColor && tapeMap[tapeColor] ? tapeMap[tapeColor] : '';
+    const printedGrade = isBoulder ? normalizeBoulderGrade(parsed.printedGrade) : '';
+    const grade = mappedGrade || printedGrade || '';
+    const confidence = Number(parsed.confidence) || 0;
+
+    return {
+      code: 0,
+      recognized: Boolean(colorName || grade),
+      colorName,
+      tapeColor: mappedGrade ? tapeColor : '',
+      grade,
+      confidence
+    };
+  } catch (err) {
+    console.warn('[dbOps] recognizeRouteImage failed:', err && err.message ? err.message : err);
+    return {
+      code: 0,
+      recognized: false,
+      colorName: '',
+      tapeColor: '',
+      grade: '',
+      reason: '识别超时或失败，已使用默认值'
+    };
+  }
+}
 // 开发超级管理员 openid 白名单（可直接填入下方数组，或在云开发控制台配置环境变量 SUPER_ADMIN_OPENIDS，多个用英文逗号分隔）
 const SUPER_ADMIN_OPENIDS = ['ohT9uxv0jKIN0nzTVKqqRfMj2Hd4'];
 
@@ -2088,6 +2307,8 @@ exports.main = async (event = {}) => {
       return removeGymRoute(myOpenid, event.gymRouteId);
     case 'joinGymRouteToSphere':
       return joinGymRouteToSphere(myOpenid, event.gymRouteId);
+    case 'recognizeRouteImage':
+      return recognizeRouteImage(myOpenid, event.fileID, event.gym, event.routeType);
     // 好友 / 留言（体验版 play 兼容）
     case 'listFriends':
       return listFriends(myOpenid);

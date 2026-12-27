@@ -2352,3 +2352,48 @@
   font-weight: 600;
   text-align: center;
 }
+
+.tape-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+.tape-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background-color: #F4F9F8;
+  border: 1rpx solid #DCEAE6;
+  font-size: 21rpx;
+  color: #475569;
+}
+.tape-quick-pill-active {
+  background-color: #E6F8F4;
+  border-color: #0D9488;
+  color: #0F766E;
+  font-weight: 600;
+}
+.tape-quick-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  border: 2rpx solid transparent;
+}
+.ai-recog-tip {
+  margin-top: 10rpx;
+  padding: 10rpx 14rpx;
+  border-radius: 12rpx;
+  background-color: #E6F8F4;
+  border: 1rpx solid #B8E6DC;
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #0F766E;
+}
+.ai-recog-loading {
+  background-color: #F0F9FF;
+  border-color: #BAE6FD;
+  color: #0369A1;
+}

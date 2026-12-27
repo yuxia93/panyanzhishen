@@ -169,6 +169,18 @@
               <text class="form-picker-arrow">▾</text>
             </view>
           </picker>
+          <view wx:if="{{addForm.routeType !== 'lead' && currentTapeGradeMap.length > 0}}" class="tape-quick-row">
+            <view
+              wx:for="{{currentTapeGradeMap}}"
+              wx:key="tapeColor"
+              class="tape-quick-pill {{addForm.grade === item.grade ? 'tape-quick-pill-active' : ''}}"
+              data-grade="{{item.grade}}"
+              bindtap="pickTapeGrade"
+            >
+              <view class="tape-quick-dot" style="background-color: {{item.hex}}; border-color: {{item.border}};"></view>
+              <text>{{item.label}} {{item.grade}}</text>
+            </view>
+          </view>
         </view>
 
         <view class="form-group">
@@ -196,6 +208,9 @@
               <text class="add-img-plus">+</text>
               <text class="add-img-txt">上传图片</text>
             </view>
+          </view>
+          <view wx:if="{{recognizingImage || recognizeHint}}" class="ai-recog-tip {{recognizingImage ? 'ai-recog-loading' : ''}}">
+            ✦ {{recognizeHint}}
           </view>
         </view>
 
