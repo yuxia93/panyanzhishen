@@ -733,9 +733,9 @@ class BoulderRenderer {
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.08);
 
     // 肩、髋、肘、膝全关节包覆球，无缝衔接
-    math3d.composeTranslationScale(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], 0.052, 0.052, 0.052);
+    math3d.composeTranslationScale(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], 0.056, 0.056, 0.056);
     this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
-    math3d.composeTranslationScale(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], 0.052, 0.052, 0.052);
+    math3d.composeTranslationScale(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], 0.056, 0.056, 0.056);
     this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
     math3d.composeTranslationScale(this.tmpMat, pose.hipL[0], pose.hipL[1], pose.hipL[2], 0.064, 0.064, 0.064);
     this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
@@ -783,32 +783,35 @@ class BoulderRenderer {
     const pose = physics.pose;
     const pulse = 0.5 + 0.5 * Math.sin(this.timeSec * 5.2);
 
-    // 1. 四肢位置标识色环（当前选中的肢体色环呼吸放大）
+    // 1. 四肢位置标识色环（严格跟随手脚实际位置；离开岩点时淡化，不再遗留在空岩点上）
     this._bindPrimBuffer(this.torusBuf);
     const limbKeys = ['LH', 'RH', 'LF', 'RF'];
+    const poseEnds = [pose.handL, pose.handR, pose.footL, pose.footR];
     for (let i = 0; i < 4; i++) {
       const k = limbKeys[i];
       const limb = physics.limbs[k];
+      const endPos = poseEnds[i];
       const col = LIMB_COLORS[k];
       const isAct = uiState.activeLimb === k;
       const rScale = isAct ? (0.060 + 0.008 * pulse) : 0.046;
+      const ringAlpha = limb.inContact ? (isAct ? 0.96 : 0.62) : (isAct ? 0.45 : 0.22);
       math3d.composeHoldMatrix(
         this.tmpMat,
-        limb.currPos[0] + limb.wallNormal[0] * 0.036,
-        limb.currPos[1] + limb.wallNormal[1] * 0.036,
-        limb.currPos[2] + limb.wallNormal[2] * 0.036,
+        endPos[0] + limb.wallNormal[0] * 0.036,
+        endPos[1] + limb.wallNormal[1] * 0.036,
+        endPos[2] + limb.wallNormal[2] * 0.036,
         limb.wallNormal[0], limb.wallNormal[1], limb.wallNormal[2],
         0,
         rScale, rScale, 0.022
       );
-      this._drawPrim(this.tmpMat, col[0], col[1], col[2], isAct ? 0.96 : 0.62, 0.85);
+      this._drawPrim(this.tmpMat, col[0], col[1], col[2], ringAlpha, 0.85);
     }
 
-    // 1.5 手点与脚点实时 3D 受力矢量箭头（方向 = 实时受力方向，长度 = 受力大小 BW，颜色 = 负载安全余量）
+    // 1.5 手点与脚点实时 3D 受力矢量箭头（仅对真实接触岩点的肢体绘制；离点肢体受力为 0，不显示箭头）
     if (uiState.showForceVectors !== false && physics.status !== 'fallen') {
       for (let i = 0; i < 4; i++) {
         const limb = physics.limbs[limbKeys[i]];
-        if (limb.animT < 0.94 || limb.currentLoad <= 0.02) continue;
+        if (!limb.inContact || limb.currentLoad <= 0.01) continue;
 
         const ratio = limb.loadRatio || 0;
         let fr = 0.20, fg = 0.90, fb = 0.72; // 安全青绿

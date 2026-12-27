@@ -362,6 +362,9 @@ Page({
     if (this.data.showForceVectors) {
       const bw = this._bodyWeightKg || 65;
       const fmt = (limb) => {
+        if (!limb.inContact) {
+          return { kg: 0, level: 'off' };
+        }
         const kg = Math.round((limb.currentLoad || 0) * bw);
         const r = limb.loadRatio || 0;
         const level = r >= 0.85 ? 'danger' : (r >= 0.55 ? 'warn' : 'safe');
