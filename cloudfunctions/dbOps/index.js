@@ -995,6 +995,8 @@ function normalizeSavedRouteDoc(doc) {
     routeDesc,
     notes,
     isGymCertified: Boolean(doc.isGymCertified),
+    gymLatestGrade: doc.gymLatestGrade || '',
+    gymLatestRouteType: doc.gymLatestRouteType || '',
     date: doc.date || '',
     completed: Boolean(doc.completed),
     completedAt: doc.completedAt || 0,
@@ -1713,6 +1715,134 @@ async function addGymRoute(myOpenid, rawRoute = {}) {
   };
 }
 
+async function updateGymRoute(myOpenid, gymRouteId, rawRoute = {}) {
+  const id = String(gymRouteId || '').trim();
+  if (!id) return { code: 400, message: '缺少线路 ID' };
+
+  const db = cloud.database();
+  await ensureCollection(db, 'pyzs_gym_routes');
+  await ensureCollection(db, 'pyzs_saved_routes');
+
+  let doc = null;
+  try {
+    const res = await db.collection('pyzs_gym_routes').doc(id).get();
+    doc = res && res.data;
+  } catch (e) {
+    return { code: 404, message: '线路不存在' };
+  }
+  if (!doc) return { code: 404, message: '线路不存在' };
+  if (doc.active === false) return { code: 400, message: '该线路已下架，无法编辑' };
+
+  const approvedGyms = await getUserApprovedGyms(db, myOpenid);
+  if (!approvedGyms.includes(doc.gym)) {
+    return { code: 403, message: `仅「${doc.gym}」认证管理员可编辑线路` };
+  }
+
+  const routeType = rawRoute.routeType === 'lead' ? 'lead' : 'boulder';
+  const grade = String(rawRoute.grade || '').trim();
+  const colorName = String(rawRoute.colorName || '').trim();
+  const colorHex = String(rawRoute.colorHex || '#14B8A6').trim();
+  const colorBorder = String(rawRoute.colorBorder || '#0D9488').trim();
+  const routeDesc = String(rawRoute.routeDesc || '').trim().slice(0, 240);
+  const images = Array.isArray(rawRoute.images)
+    ? rawRoute.images.filter((u) => typeof u === 'string' && u.trim()).slice(0, 6)
+    : [];
+
+  if (!grade && !colorName) {
+    return { code: 400, message: '缺少线路颜色或难度信息' };
+  }
+
+  const sec = await checkTextSecurity(myOpenid, `${doc.gym} ${routeDesc}`, 4);
+  if (!sec.pass) {
+    return { code: 422, message: sec.message };
+  }
+
+  const oldImages = Array.isArray(doc.images) ? doc.images.slice() : [];
+  const now = Date.now();
+  const updateData = {
+    routeType,
+    grade,
+    colorName,
+    colorHex,
+    colorBorder,
+    images,
+    routeDesc,
+    updatedBy: myOpenid,
+    updatedAt: now
+  };
+
+  await db.collection('pyzs_gym_routes').doc(id).update({ data: updateData });
+
+  // 方案 A（分级同步）按 routeUid 同步已加入该线路的星球快照：
+  // 1) 未完成记录：同步全部线路属性（含难度与类型），保留用户个人 notes
+  // 2) 已完成记录：仅同步图片/颜色/说明，冻结原难度与类型以保护历史战绩与积分
+  const routeUid = doc.routeUid || doc._id;
+  let syncedUncompleted = 0;
+  let syncedCompleted = 0;
+  let syncSucceeded = false;
+  try {
+    const uncompletedRes = await db.collection('pyzs_saved_routes')
+      .where({ routeUid, isGymCertified: true, completed: false })
+      .update({
+        data: {
+          routeType,
+          grade,
+          colorName,
+          colorHex,
+          colorBorder,
+          images,
+          routeDesc,
+          updatedAt: now
+        }
+      });
+    syncedUncompleted = (uncompletedRes && uncompletedRes.stats && uncompletedRes.stats.updated) || 0;
+
+    const completedRes = await db.collection('pyzs_saved_routes')
+      .where({ routeUid, isGymCertified: true, completed: true })
+      .update({
+        data: {
+          colorName,
+          colorHex,
+          colorBorder,
+          images,
+          routeDesc,
+          gymLatestGrade: grade,
+          gymLatestRouteType: routeType,
+          updatedAt: now
+        }
+      });
+    syncedCompleted = (completedRes && completedRes.stats && completedRes.stats.updated) || 0;
+    syncSucceeded = true;
+  } catch (e) {
+    console.warn('[dbOps] updateGymRoute tiered sync failed:', e);
+  }
+
+  // 仅当全部快照同步完成后，安全清理被替换/移除的旧云存储图片
+  if (syncSucceeded) {
+    const removedCloudIds = oldImages.filter(
+      (u) => typeof u === 'string' && u.startsWith('cloud://') && !images.includes(u)
+    );
+    if (removedCloudIds.length > 0) {
+      try {
+        await cloud.deleteFile({ fileList: removedCloudIds });
+      } catch (e) {
+        console.warn('[dbOps] updateGymRoute delete old images ignored:', e);
+      }
+    }
+  }
+
+  const mySaved = await fetchAllWhere(db, 'pyzs_saved_routes', { _openid: myOpenid, routeUid });
+  const joinedUidSet = mySaved.length > 0 ? new Set([routeUid]) : null;
+  const updatedDoc = { ...doc, ...updateData };
+
+  return {
+    code: 0,
+    route: normalizeGymRouteDoc(updatedDoc, joinedUidSet),
+    syncedUncompleted,
+    syncedCompleted
+  };
+}
+
 async function removeGymRoute(myOpenid, gymRouteId) {
   const id = String(gymRouteId || '').trim();
   if (!id) return { code: 400, message: '缺少线路 ID' };
@@ -1952,6 +2082,8 @@ exports.main = async (event = {}) => {
       return listGymRoutes(myOpenid, event.gym);
     case 'addGymRoute':
       return addGymRoute(myOpenid, event.route);
+    case 'updateGymRoute':
+      return updateGymRoute(myOpenid, event.gymRouteId, event.route);
     case 'removeGymRoute':
       return removeGymRoute(myOpenid, event.gymRouteId);
     case 'joinGymRouteToSphere':

@@ -677,12 +677,12 @@ Page({
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
-      sizeType: ['compressed'],
+      sizeType: ['original'],
       sourceType: ['album', 'camera'],
       success: async (res) => {
         const files = res.tempFiles || [];
         if (files.length === 0) return;
-        wx.showLoading({ title: '压缩上传中...', mask: true });
+        wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
           const uploaded = await Promise.all(

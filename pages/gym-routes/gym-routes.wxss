@@ -303,6 +303,12 @@
   flex-shrink: 0;
 }
 
+.rc-edit-link {
+  font-size: 22rpx;
+  color: #0D9488;
+  padding: 6rpx 10rpx;
+}
+
 .rc-remove-link {
   font-size: 22rpx;
   color: #DC2626;
@@ -379,6 +385,17 @@
   flex: 1;
   min-height: 0;
   max-height: 60vh;
+}
+
+.edit-sync-tip {
+  padding: 12rpx 16rpx;
+  margin-bottom: 16rpx;
+  border-radius: 14rpx;
+  background-color: #FFFBEB;
+  border: 1rpx solid #FDE68A;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: #92400E;
 }
 
 .form-group { margin-bottom: 18rpx; }

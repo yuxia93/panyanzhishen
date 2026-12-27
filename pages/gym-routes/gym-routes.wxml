@@ -46,7 +46,7 @@
   <!-- 管理员身份提示条 -->
   <view wx:if="{{canAddCurrentGym}}" class="admin-banner">
     <text class="admin-banner-tag">✦ 岩馆管理员</text>
-    <text class="admin-banner-txt">你拥有「{{selectedGym}}」认证线路发布与下架权限</text>
+    <text class="admin-banner-txt">你拥有「{{selectedGym}}」认证线路发布、编辑与下架权限</text>
   </view>
 
   <!-- 认证线路列表 -->
@@ -102,6 +102,12 @@
         <view class="rc-actions">
           <text
             wx:if="{{canAddCurrentGym}}"
+            class="rc-edit-link"
+            data-id="{{item.id}}"
+            bindtap="openEditModal"
+          >编辑</text>
+          <text
+            wx:if="{{canAddCurrentGym}}"
             class="rc-remove-link"
             data-id="{{item.id}}"
             bindtap="confirmRemoveRoute"
@@ -119,18 +125,21 @@
     </view>
   </view>
 
-  <!-- 岩馆管理员：发布认证线路弹窗 -->
+  <!-- 岩馆管理员：发布 / 编辑认证线路弹窗 -->
   <view wx:if="{{showAddModal}}" class="modal-mask" bindtap="closeAddModal" catchtouchmove="noop">
     <view class="sheet-card" catchtap="noop">
       <view class="sheet-head">
         <view class="sheet-title-wrap">
-          <text class="sheet-title">发布认证线路</text>
+          <text class="sheet-title">{{editingRouteId ? '编辑认证线路' : '发布认证线路'}}</text>
           <text class="cert-badge">✦ {{selectedGym}}</text>
         </view>
         <view class="modal-close-btn" bindtap="closeAddModal">× 关闭</view>
       </view>
 
       <scroll-view scroll-y="true" class="sheet-scroll">
+        <view wx:if="{{editingRouteId}}" class="edit-sync-tip">
+          修改照片、颜色和说明会同步给所有已加入的攀友；修改难度或类型仅同步给未完成该线路的攀友，不影响已完成战绩与积分。
+        </view>
         <view class="form-group">
           <text class="form-lbl">线路类型</text>
           <view class="type-segment">
@@ -205,7 +214,7 @@
       <view class="sheet-footer">
         <button class="btn-secondary sheet-btn-sm" bindtap="closeAddModal">取消</button>
         <button class="btn-primary sheet-btn-lg" bindtap="submitAddGymRoute" disabled="{{submittingAdd}}">
-          {{submittingAdd ? '发布中...' : '发布到岩馆线库'}}
+          {{submittingAdd ? (editingRouteId ? '保存中...' : '发布中...') : (editingRouteId ? '保存修改' : '发布到岩馆线库')}}
         </button>
       </view>
     </view>

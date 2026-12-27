@@ -30,8 +30,9 @@ Page({
     filteredRoutes: [],
     joiningId: '',
 
-    // 岩馆管理员发布线路弹窗
+    // 岩馆管理员发布 / 编辑线路弹窗
     showAddModal: false,
+    editingRouteId: '',
     submittingAdd: false,
     holdColors: storage.HOLD_COLORS,
     currentGradeOptions: storage.BOULDER_GRADES,
@@ -190,15 +191,46 @@ Page({
     });
   },
 
-  // ================= 岩馆管理员发布认证线路 =================
+  // ================= 岩馆管理员发布 / 编辑认证线路 =================
   openAddModal() {
     if (!this.data.canAddCurrentGym) return;
     this._draftUploadedImages = [];
     this.setData({
       showAddModal: true,
+      editingRouteId: '',
       currentGradeOptions: storage.BOULDER_GRADES,
       addGradeIndex: 3,
       addForm: createDefaultAddForm()
+    });
+  },
+
+  openEditModal(e) {
+    if (!this.data.canAddCurrentGym) return;
+    const id = e.currentTarget.dataset.id;
+    const target = (this.data.routes || []).find((r) => r.id === id);
+    if (!target) return;
+
+    const routeType = target.routeType === 'lead' ? 'lead' : 'boulder';
+    const options = routeType === 'lead' ? storage.ROUTE_GRADES : storage.BOULDER_GRADES;
+    const foundIdx = options.indexOf(target.grade);
+    const gradeIdx = foundIdx >= 0 ? foundIdx : 0;
+    const defaultColor = storage.HOLD_COLORS[3] || storage.HOLD_COLORS[0];
+
+    this._draftUploadedImages = [];
+    this.setData({
+      showAddModal: true,
+      editingRouteId: id,
+      currentGradeOptions: options,
+      addGradeIndex: gradeIdx,
+      addForm: {
+        routeType,
+        grade: target.grade || options[gradeIdx] || '',
+        colorName: target.colorName || defaultColor.name,
+        colorHex: target.colorHex || defaultColor.hex,
+        colorBorder: target.colorBorder || defaultColor.border,
+        images: Array.isArray(target.images) ? [...target.images] : [],
+        routeDesc: target.routeDesc || ''
+      }
     });
   },
 
@@ -207,7 +239,7 @@ Page({
       cloud.deleteCloudFiles(this._draftUploadedImages);
       this._draftUploadedImages = [];
     }
-    this.setData({ showAddModal: false });
+    this.setData({ showAddModal: false, editingRouteId: '' });
   },
 
   selectAddRouteType(e) {
@@ -252,12 +284,12 @@ Page({
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
-      sizeType: ['compressed'],
+      sizeType: ['original'],
       sourceType: ['album', 'camera'],
       success: async (res) => {
         const files = res.tempFiles || [];
         if (files.length === 0) return;
-        wx.showLoading({ title: '压缩上传中...', mask: true });
+        wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
           const uploaded = await Promise.all(
@@ -311,12 +343,14 @@ Page({
   async submitAddGymRoute() {
     if (this.data.submittingAdd || !this.data.canAddCurrentGym) return;
     const form = this.data.addForm;
+    const editingId = this.data.editingRouteId;
+    const isEdit = Boolean(editingId);
     this.setData({ submittingAdd: true });
-    wx.showLoading({ title: '发布中...', mask: true });
+    wx.showLoading({ title: isEdit ? '保存中...' : '发布中...', mask: true });
     let ok = false;
-    let errText = '发布失败，请重试';
+    let errText = isEdit ? '保存失败，请重试' : '发布失败，请重试';
     try {
-      const res = await social.addGymRoute({
+      const payload = {
         gym: this.data.selectedGym,
         routeType: form.routeType,
         grade: form.grade,
@@ -326,25 +360,33 @@ Page({
         images: form.images,
         routeDesc: form.routeDesc,
         date: storage.formatDate()
-      });
+      };
+      const res = isEdit
+        ? await social.updateGymRoute(editingId, payload)
+        : await social.addGymRoute(payload);
       this._draftUploadedImages = [];
-      this.setData({ showAddModal: false });
+      this.setData({ showAddModal: false, editingRouteId: '' });
       if (res && res.route) {
-        const created = { ...res.route, routePoints: routePoints.calcRoutePoints(res.route) };
-        this.applyFilteredRoutes([created, ...this.data.routes], this.data.typeFilter);
+        const updated = { ...res.route, routePoints: routePoints.calcRoutePoints(res.route) };
+        if (isEdit) {
+          const next = this.data.routes.map((r) => (r.id === editingId ? updated : r));
+          this.applyFilteredRoutes(next, this.data.typeFilter);
+        } else {
+          this.applyFilteredRoutes([updated, ...this.data.routes], this.data.typeFilter);
+        }
       } else {
         await this.loadGymRoutes();
       }
       ok = true;
     } catch (err) {
-      console.error('[gym-routes] addGymRoute failed:', err);
+      console.error(`[gym-routes] ${isEdit ? 'updateGymRoute' : 'addGymRoute'} failed:`, err);
       if (err && err.message) errText = err.message;
     } finally {
       this.setData({ submittingAdd: false });
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '认证线路已发布' : errText,
+      title: ok ? (isEdit ? '修改已保存' : '认证线路已发布') : errText,
       icon: ok ? 'success' : 'none',
       duration: ok ? 1600 : 2600
     });

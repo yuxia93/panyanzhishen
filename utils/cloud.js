@@ -3,7 +3,8 @@
  */
 const CLOUD_ENV_ID = 'climbinggod-dev-d7f03b6gc81f2f15';
 const STORAGE_BUCKET = 'routes';
-const MAX_UPLOAD_IMAGE_BYTES = 200 * 1024; // 单张上传图片上限 200KB
+const MAX_UPLOAD_IMAGE_BYTES = 2 * 1024 * 1024; // 单张上传图片上限 2MB
+const MAX_AVATAR_IMAGE_BYTES = 200 * 1024; // 头像单张上限 200KB
 
 const COLLECTIONS = {
   PROFILES: 'pyzs_profiles',
@@ -85,6 +86,28 @@ function getLocalFileSize(filePath) {
   });
 }
 
+function getLocalImageDimensions(filePath) {
+  return new Promise((resolve) => {
+    try {
+      if (typeof wx.getImageInfo !== 'function') {
+        resolve(null);
+        return;
+      }
+      wx.getImageInfo({
+        src: filePath,
+        success: (res) => {
+          const width = Number(res && res.width) || 0;
+          const height = Number(res && res.height) || 0;
+          resolve(width > 0 && height > 0 ? { width, height } : null);
+        },
+        fail: () => resolve(null)
+      });
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
 function compressOnce(src, quality, compressedWidth) {
   return new Promise((resolve, reject) => {
     if (typeof wx.compressImage !== 'function') {
@@ -105,43 +128,65 @@ function compressOnce(src, quality, compressedWidth) {
 }
 
 /**
- * 将待上传图片自动压缩至 200KB 以内；若已 <= 200KB 则原样返回
+ * 将待上传图片自动压缩至上限以内（默认 2MB，头像 200KB）；若未超限则原图直传不压缩
  */
-async function ensureImageUnderLimit(tempFilePath, folder = 'uploads', maxBytes = MAX_UPLOAD_IMAGE_BYTES) {
+async function ensureImageUnderLimit(tempFilePath, folder = 'uploads', maxBytes) {
+  const isAvatar = String(folder || '').includes('avatar');
+  const limitBytes = typeof maxBytes === 'number' && maxBytes > 0
+    ? maxBytes
+    : (isAvatar ? MAX_AVATAR_IMAGE_BYTES : MAX_UPLOAD_IMAGE_BYTES);
+  const limitLabel = limitBytes >= 1024 * 1024
+    ? `${Math.round(limitBytes / (1024 * 1024))}MB`
+    : `${Math.round(limitBytes / 1024)}KB`;
+
   let currentPath = tempFilePath;
   let currentSize = await getLocalFileSize(currentPath);
 
-  if (currentSize > 0 && currentSize <= maxBytes) {
+  if (currentSize > 0 && currentSize <= limitBytes) {
     return currentPath;
   }
 
-  const isAvatar = String(folder || '').includes('avatar');
+  const dims = await getLocalImageDimensions(tempFilePath);
+  const origW = dims ? dims.width : 0;
+  const origH = dims ? dims.height : 0;
+  const origLong = Math.max(origW, origH);
+
   const steps = isAvatar
     ? [
-        { quality: 80, width: 480 },
-        { quality: 65, width: 360 },
-        { quality: 50, width: 280 },
-        { quality: 35, width: 220 }
+        { quality: 80, maxSide: 480 },
+        { quality: 65, maxSide: 360 },
+        { quality: 50, maxSide: 280 },
+        { quality: 35, maxSide: 220 }
       ]
     : [
-        { quality: 75, width: 1280 },
-        { quality: 60, width: 1080 },
-        { quality: 45, width: 880 },
-        { quality: 35, width: 720 },
-        { quality: 25, width: 540 }
+        { quality: 92 },
+        { quality: 86, maxSide: 2560 },
+        { quality: 82, maxSide: 2048 },
+        { quality: 76, maxSide: 1680 },
+        { quality: 68, maxSide: 1440 },
+        { quality: 56, maxSide: 1200 },
+        { quality: 42, maxSide: 960 }
       ];
 
   for (let i = 0; i < steps.length; i += 1) {
     const step = steps[i];
     try {
-      const nextPath = await compressOnce(tempFilePath, step.quality, step.width);
+      let targetWidth;
+      if (step.maxSide) {
+        if (origW > 0 && origLong > step.maxSide) {
+          targetWidth = Math.max(160, Math.round(origW * (step.maxSide / origLong)));
+        } else if (origW === 0) {
+          targetWidth = step.maxSide;
+        }
+      }
+      const nextPath = await compressOnce(tempFilePath, step.quality, targetWidth);
       if (!nextPath) continue;
       const nextSize = await getLocalFileSize(nextPath);
       if (nextSize > 0 && (currentSize === 0 || nextSize < currentSize)) {
         currentPath = nextPath;
         currentSize = nextSize;
       }
-      if (nextSize > 0 && nextSize <= maxBytes) {
+      if (nextSize > 0 && nextSize <= limitBytes) {
         return nextPath;
       }
     } catch (e) {
@@ -149,14 +194,14 @@ async function ensureImageUnderLimit(tempFilePath, folder = 'uploads', maxBytes 
     }
   }
 
-  if (currentSize > maxBytes) {
-    throw new Error('图片超过 200KB，自动压缩后仍超出限制，请更换较小图片');
+  if (currentSize > limitBytes) {
+    throw new Error(`图片超过 ${limitLabel}，自动压缩后仍超出限制，请更换较小图片`);
   }
   return currentPath;
 }
 
 /**
- * 直接上传图片至微信云存储（自动压缩至 <= 200KB，不降级本地存储）
+ * 直接上传图片至微信云存储（线路等普通图片 <= 2MB 尽量保留高清晰度，头像 <= 200KB）
  */
 async function uploadImage(tempFilePath, folder = 'uploads') {
   if (!tempFilePath) {
@@ -166,7 +211,9 @@ async function uploadImage(tempFilePath, folder = 'uploads') {
     throw new Error('微信云开发未初始化，无法上传至云存储');
   }
 
-  const uploadPath = await ensureImageUnderLimit(tempFilePath, folder, MAX_UPLOAD_IMAGE_BYTES);
+  const isAvatar = String(folder || '').includes('avatar');
+  const limitBytes = isAvatar ? MAX_AVATAR_IMAGE_BYTES : MAX_UPLOAD_IMAGE_BYTES;
+  const uploadPath = await ensureImageUnderLimit(tempFilePath, folder, limitBytes);
   const extMatch = /\.([a-zA-Z0-9]+)(\?.*)?$/.exec(uploadPath);
   const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
   const cleanFolder = String(folder || 'uploads').replace(/^\/+|\/+$/g, '');
@@ -235,7 +282,7 @@ async function deleteCloudFiles(urls = []) {
 function formatCloudError(err, fallback = '云端操作失败') {
   const code = err && (err.errCode || err.code);
   const msg = String((err && (err.errMsg || err.message)) || '');
-  if (msg.includes('200KB')) {
+  if (msg.includes('200KB') || msg.includes('2MB') || msg.includes('自动压缩后仍超出限制')) {
     return msg;
   }
   if (msg.includes('privacy')) {
