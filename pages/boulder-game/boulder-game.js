@@ -387,8 +387,8 @@ Page({
   // ================= 3D 画布手势：单指旋转调视角、双指捏合缩放&平移、点击拾取支点与抓握点位 =================
   _extractPt(touch) {
     const rect = this._canvasRect || { left: 0, top: 0 };
-    const x = typeof touch.x === 'number' ? touch.x : (touch.clientX - rect.left);
-    const y = typeof touch.y === 'number' ? touch.y : (touch.clientY - rect.top);
+    const x = typeof touch.clientX === 'number' ? (touch.clientX - rect.left) : touch.x;
+    const y = typeof touch.clientY === 'number' ? (touch.clientY - rect.top) : touch.y;
     return { x, y };
   },
 
@@ -531,9 +531,9 @@ Page({
       if (proj[2] < -1 || proj[2] > 1) continue;
 
       const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
-      // 3D 精确射线命中或落入屏幕友好热区（脚点给足 46px 拇指热区，手点给足 38px）
+      // 3D 精确射线命中或落入屏幕友好热区（不放大时脚点给足 58px 超大热区，手点给足 46px）
       const rayT = math3d.intersectRaySphere(this._rayOrigin, this._rayDir, h.hitX, h.hitY, h.hitZ, h.hitRadius);
-      const maxTapPx = (h.role === 'foot' || h.type === 'foothold') ? 46 : 38;
+      const maxTapPx = (h.role === 'foot' || h.type === 'foothold') ? 58 : 46;
 
       if (rayT > 0 || dPx <= maxTapPx) {
         // 优先取离手指屏幕像素最近的支点；直接射线命中且几乎同距时略微优先
@@ -818,14 +818,14 @@ Page({
   },
 
   _resetCameraTargetsForRoute(route, immediate) {
-    // 大仰角线路默认带一点侧斜观察角，更容易看清立体岩壁折面与 Volume
+    // 默认全景视野同时完整露出起步脚点（底部控件之上）与 TOP 点（顶部栏之下），不放大也能直接点中所有脚点
     const isSteep = route && (route.id === 'v5_coral' || route.id === 'v7_violet');
-    this._targetYaw = isSteep ? 0.24 : 0.10;
-    this._targetPitch = isSteep ? 0.02 : 0.06;
-    this._targetDist = isSteep ? 3.55 : 3.32;
+    this._targetYaw = isSteep ? 0.22 : 0.08;
+    this._targetPitch = isSteep ? 0.02 : 0.04;
+    this._targetDist = isSteep ? 4.45 : 4.35;
     this._targetX = 0.0;
     this._targetY = 1.62;
-    this._targetZ = isSteep ? 0.32 : 0.08;
+    this._targetZ = isSteep ? 0.30 : 0.08;
 
     if (immediate) {
       this._camYaw = this._targetYaw;
