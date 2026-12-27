@@ -644,21 +644,21 @@ class BoulderRenderer {
     // 1. 骨骼胶囊段
     this._bindPrimBuffer(this.limbBuf);
 
-    // 躯干 (骨盆 -> 胸腔，倒三角运动背心)
+    // 躯干 (骨盆 -> 胸腔，倒三角运动背心，精准内嵌于骨盆与肩关节球内不穿模)
     math3d.composeBoneMatrix(
       this.tmpMat,
       pose.chest[0], pose.chest[1], pose.chest[2],
       pose.pelvis[0], pose.pelvis[1], pose.pelvis[2],
-      0.135, 0.082
+      0.122, 0.074
     );
     this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
 
     // 颈部连接段
     math3d.composeBoneMatrix(
       this.tmpMat,
-      pose.chest[0], pose.chest[1] + 0.02, pose.chest[2],
-      pose.head[0], pose.head[1] - 0.07, pose.head[2],
-      0.038, 0.038
+      pose.chest[0], pose.chest[1] + 0.015, pose.chest[2],
+      pose.head[0], pose.head[1] - 0.065, pose.head[2],
+      0.036, 0.036
     );
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
@@ -667,30 +667,30 @@ class BoulderRenderer {
       this.tmpMat,
       pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2],
       pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2],
-      0.050, 0.050
+      0.046, 0.046
     );
     this._drawPrim(this.tmpMat, shirt[0], shirt[1], shirt[2], alpha, 0.08);
 
-    // 左右上臂 + 前臂（半径与关节球严密衔接，消除断口）
-    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], 0.042, 0.042);
+    // 左右上臂 + 前臂（严格小于关节包覆球半径，彻底消除肩肘接缝露边穿模）
+    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderL[0], pose.shoulderL[1], pose.shoulderL[2], pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], 0.037, 0.037);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeBoneMatrix(this.tmpMat, pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], pose.handL[0], pose.handL[1], pose.handL[2], 0.036, 0.036);
+    math3d.composeBoneMatrix(this.tmpMat, pose.elbowL[0], pose.elbowL[1], pose.elbowL[2], pose.handL[0], pose.handL[1], pose.handL[2], 0.033, 0.033);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
-    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], 0.042, 0.042);
+    math3d.composeBoneMatrix(this.tmpMat, pose.shoulderR[0], pose.shoulderR[1], pose.shoulderR[2], pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], 0.037, 0.037);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
-    math3d.composeBoneMatrix(this.tmpMat, pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], pose.handR[0], pose.handR[1], pose.handR[2], 0.036, 0.036);
+    math3d.composeBoneMatrix(this.tmpMat, pose.elbowR[0], pose.elbowR[1], pose.elbowR[2], pose.handR[0], pose.handR[1], pose.handR[2], 0.033, 0.033);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
     // 左右大腿(短裤) + 小腿
-    math3d.composeBoneMatrix(this.tmpMat, pose.hipL[0], pose.hipL[1], pose.hipL[2], pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], 0.060, 0.060);
+    math3d.composeBoneMatrix(this.tmpMat, pose.hipL[0], pose.hipL[1], pose.hipL[2], pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], 0.054, 0.054);
     this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
-    math3d.composeBoneMatrix(this.tmpMat, pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], pose.footL[0], pose.footL[1], pose.footL[2], 0.044, 0.044);
+    math3d.composeBoneMatrix(this.tmpMat, pose.kneeL[0], pose.kneeL[1], pose.kneeL[2], pose.footL[0], pose.footL[1], pose.footL[2], 0.040, 0.040);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
-    math3d.composeBoneMatrix(this.tmpMat, pose.hipR[0], pose.hipR[1], pose.hipR[2], pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], 0.060, 0.060);
+    math3d.composeBoneMatrix(this.tmpMat, pose.hipR[0], pose.hipR[1], pose.hipR[2], pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], 0.054, 0.054);
     this._drawPrim(this.tmpMat, shorts[0], shorts[1], shorts[2], alpha, 0.05);
-    math3d.composeBoneMatrix(this.tmpMat, pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], pose.footR[0], pose.footR[1], pose.footR[2], 0.044, 0.044);
+    math3d.composeBoneMatrix(this.tmpMat, pose.kneeR[0], pose.kneeR[1], pose.kneeR[2], pose.footR[0], pose.footR[1], pose.footR[2], 0.040, 0.040);
     this._drawPrim(this.tmpMat, skin[0], skin[1], skin[2], alpha, 0.06);
 
     // 双脚专业攀岩鞋：鞋尖精准点在支点表面，鞋身向岩壁外侧 (+wn) 延伸，彻底杜绝穿墙穿点！
@@ -763,14 +763,14 @@ class BoulderRenderer {
     math3d.composeTranslationScale(this.tmpMat, pose.footR[0], pose.footR[1], pose.footR[2], 0.034, 0.028, 0.034);
     this._drawPrim(this.tmpMat, shoeAccent[0], shoeAccent[1], shoeAccent[2], alpha, 0.18);
 
-    // 额头运动发带圆环（干净无穿模）
+    // 额头运动发带圆环（半径略大于头部，干净包覆无穿模）
     this._bindPrimBuffer(this.torusBuf);
     math3d.composeHoldMatrix(
       this.tmpMat,
       pose.head[0], pose.head[1] + 0.028, pose.head[2],
       0, 1, 0,
       0,
-      0.095, 0.095, 0.09
+      0.098, 0.098, 0.085
     );
     this._drawPrim(this.tmpMat, 0.08, 0.72, 0.65, alpha, 0.25);
 

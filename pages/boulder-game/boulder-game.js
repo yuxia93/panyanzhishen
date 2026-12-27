@@ -49,17 +49,12 @@ Page({
     showRouteMenu: false,
 
     activeLimb: 'RH',
-    isHandActive: true,
-    handGrips: routesData.HAND_GRIPS,
-    footTechs: routesData.FOOT_TECHNIQUES,
-
     selectedHold: null,
     selectedSpotId: '',
-    selectedGripId: 'half',
-    actionBtnText: '抓点',
+    radialMenu: null,
 
     cogSyncToken: 0,
-    tipBanner: '单指旋转视角 · 双指缩放微距看点 · 点支点选抓位与手型',
+    tipBanner: '点支点在四周选抓位（自动最佳手型）· 单指转视角 · 双指缩放',
     resultModal: null
   },
 
@@ -91,9 +86,10 @@ Page({
   _targetY: 1.55,
   _targetZ: 0.12,
 
-  // 预分配射线拾取向量
+  // 预分配射线拾取与屏幕投影向量
   _rayOrigin: new Float32Array(3),
   _rayDir: new Float32Array(3),
+  _projBuf: new Float32Array(3),
 
   // 手势跟踪
   _touchMode: 'none', // 'orbit' | 'pinch'
@@ -140,8 +136,7 @@ Page({
       mode: initMode,
       routeList: routeSummaries,
       routeIndex: initIdx,
-      currentRoute: routeSummaries[initIdx],
-      selectedGripId: this._physics.limbs.RH.grip
+      currentRoute: routeSummaries[initIdx]
     });
 
     this._resetCameraTargetsForRoute(route, true);
@@ -312,6 +307,7 @@ Page({
         const route = this._routes[this.data.routeIndex];
         this.setData({
           selectedHold: null,
+          radialMenu: null,
           resultModal: {
             type: 'topped',
             title: `${route.grade} · ${route.name}`,
@@ -327,6 +323,7 @@ Page({
         this._vibrate('heavy');
         this.setData({
           selectedHold: null,
+          radialMenu: null,
           resultModal: {
             type: 'fallen',
             title: '意外脱落',
@@ -426,6 +423,7 @@ Page({
       const mid = { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 };
 
       if (this._lastPinchDist > 0) {
+        if (this.data.radialMenu) this.clearSelectedHold();
         const ratio = this._lastPinchDist / dist;
         this._targetDist = Math.max(0.72, Math.min(5.2, this._targetDist * ratio));
       }
@@ -450,6 +448,9 @@ Page({
       this._movedDist += Math.hypot(dx, dy);
       this._lastSinglePt = pt;
 
+      if (this._movedDist > 10 && this.data.radialMenu) {
+        this.clearSelectedHold();
+      }
       this._targetYaw = Math.max(-1.24, Math.min(1.24, this._targetYaw - dx * 0.0075));
       this._targetPitch = Math.max(-0.48, Math.min(0.78, this._targetPitch + dy * 0.0068));
     }
@@ -471,7 +472,7 @@ Page({
 
     if (wasOrbit && this._touchStartPt) {
       const dur = Date.now() - this._touchStartPt.time;
-      if (this._movedDist < 12 && dur < 360) {
+      if (this._movedDist < 16 && dur < 420) {
         const tapPt = (e.changedTouches && e.changedTouches[0])
           ? this._extractPt(e.changedTouches[0])
           : this._touchStartPt;
@@ -484,72 +485,70 @@ Page({
   _handle3DTap(sx, sy) {
     if (!this._renderer || !this._physics || this._physics.status !== 'climbing') return;
     const { width, height } = this._canvasRect;
+    const vpMat = this._renderer.vpMat;
     math3d.screenToRay(this._rayOrigin, this._rayDir, this._renderer.invVpMat, sx, sy, width, height);
 
     const route = this._routes[this.data.routeIndex];
+    const proj = this._projBuf;
 
-    // 1. 优先检测是否直接点中了【已选支点表面上的某个 3D 抓握位置靶点】
+    // 1. 优先检测是否直接点中了【已选支点表面上的某个 3D 抓握位置靶点】（屏幕像素距离拾取）
     if (this.data.selectedHold) {
       const curHold = this._physics.findHold(this.data.selectedHold.id);
       if (curHold && curHold.spots) {
         let bestSpot = null;
-        let bestSpotT = Infinity;
-        // 相机拉远时适当放宽抓握靶点拾取半径
-        const pickR = Math.max(0.036, Math.min(0.068, this._camDist * 0.018));
+        let bestSpotPx = this._camDist < 2.2 ? 28 : 18;
         for (let i = 0; i < curHold.spots.length; i++) {
           const sp = curHold.spots[i];
-          const t = math3d.intersectRaySphere(
-            this._rayOrigin,
-            this._rayDir,
+          math3d.projectWorldToScreen(
+            proj,
+            vpMat,
             sp.wx + curHold.nx * 0.016,
             sp.wy + curHold.ny * 0.016,
             sp.wz + curHold.nz * 0.016,
-            pickR
+            width,
+            height
           );
-          if (t > 0 && t < bestSpotT) {
-            bestSpotT = t;
+          if (proj[2] < -1 || proj[2] > 1) continue;
+          const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
+          if (dPx < bestSpotPx) {
+            bestSpotPx = dPx;
             bestSpot = sp;
           }
         }
         if (bestSpot) {
-          if (bestSpot.id === this.data.selectedSpotId) {
-            // 再次点击当前已选中的 3D 抓握位 -> 立即发力抓握！
-            this.confirmLimbMove();
-          } else {
-            this._applyHoldSelection(curHold, this.data.activeLimb, bestSpot.id, this.data.selectedGripId);
-            this._vibrate('light');
-          }
+          this._executeSpotMove(curHold, this.data.activeLimb, bestSpot.id);
           return;
         }
       }
     }
 
-    // 2. 检测全岩壁所有 3D 支点包围球
+    // 2. 检测全岩壁支点：结合 3D 射线命中 + 屏幕像素自适应热区（不放大也能精准点中脚点与小支点！）
     let hitHold = null;
-    let bestT = Infinity;
+    let bestScorePx = Infinity;
     for (let i = 0; i < route.holds.length; i++) {
       const h = route.holds[i];
-      const t = math3d.intersectRaySphere(
-        this._rayOrigin,
-        this._rayDir,
-        h.hitX,
-        h.hitY,
-        h.hitZ,
-        h.hitRadius
-      );
-      if (t > 0 && t < bestT) {
-        bestT = t;
-        hitHold = h;
+      math3d.projectWorldToScreen(proj, vpMat, h.hitX, h.hitY, h.hitZ, width, height);
+      if (proj[2] < -1 || proj[2] > 1) continue;
+
+      const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
+      // 3D 精确射线命中或落入屏幕友好热区（脚点给足 46px 拇指热区，手点给足 38px）
+      const rayT = math3d.intersectRaySphere(this._rayOrigin, this._rayDir, h.hitX, h.hitY, h.hitZ, h.hitRadius);
+      const maxTapPx = (h.role === 'foot' || h.type === 'foothold') ? 46 : 38;
+
+      if (rayT > 0 || dPx <= maxTapPx) {
+        // 优先取离手指屏幕像素最近的支点；直接射线命中且几乎同距时略微优先
+        const score = rayT > 0 ? dPx * 0.85 : dPx;
+        if (score < bestScorePx) {
+          bestScorePx = score;
+          hitHold = h;
+        }
       }
     }
 
     if (!hitHold) {
-      return;
-    }
-
-    // 若重复轻点同一个已选支点，直接尝试执行动作（不做前置剧透拦截）
-    if (this.data.selectedHold && this.data.selectedHold.id === hitHold.id) {
-      this.confirmLimbMove();
+      if (this.data.radialMenu) {
+        this.clearSelectedHold();
+      }
       return;
     }
 
@@ -563,12 +562,9 @@ Page({
       targetLimb = hitHold.x <= pelvis[0] ? 'LH' : 'RH';
     }
 
-    // 智能默认抓握点位：若另一只手已经抓在该支点上（例如 TOP 合手），自动为其挑选对侧抓位！
     const spotId = this._pickSmartDefaultSpot(hitHold, targetLimb);
-    const gripId = this._pickDefaultGripForLimb(targetLimb, hitHold);
-
     this._vibrate('light');
-    this._applyHoldSelection(hitHold, targetLimb, spotId, gripId);
+    this._openRadialMenuForHold(hitHold, targetLimb, spotId);
   },
 
   _pickSmartDefaultSpot(hold, limbKey) {
@@ -592,127 +588,74 @@ Page({
     return hold.defaultSpotId || hold.spots[0].id;
   },
 
-  _pickDefaultGripForLimb(limbKey, hold) {
-    const limb = this._physics.limbs[limbKey];
-    // 若当前肢体已经在该点上，保留其当前手型以便查看或切换
-    if (limb.holdId === hold.id) return limb.grip;
-    // 否则延续玩家当前选中的手型（若跨手脚切换则取该肢体当前握法）
-    const wasHand = this.data.isHandActive;
-    if (wasHand === limb.isHand && this.data.selectedGripId) {
-      return this.data.selectedGripId;
-    }
-    return limb.grip;
-  },
+  /**
+   * 在被点击支点的屏幕四周环形展开抓握位置选项（防越界、防遮挡顶部和底部控件）
+   */
+  _openRadialMenuForHold(hold, limbKey, defaultSpotId) {
+    const { width, height } = this._canvasRect;
+    const proj = this._projBuf;
+    math3d.projectWorldToScreen(proj, this._renderer.vpMat, hold.hitX, hold.hitY, hold.hitZ, width, height);
 
-  _applyHoldSelection(hold, limbKey, spotId, gripId) {
-    const isHand = limbKey === 'LH' || limbKey === 'RH';
-    const curLimb = this._physics.limbs[limbKey];
-    const isSameSpot = curLimb.holdId === hold.id && curLimb.spotId === spotId;
+    const safePadX = 112;
+    const safeTop = Math.max(126, this.data.topSafePx + 84);
+    const safeBottom = height - 196;
+    const cx = Math.max(safePadX, Math.min(width - safePadX, proj[0]));
+    const cy = Math.max(safeTop, Math.min(safeBottom, proj[1]));
 
-    let actionBtnText = isHand ? '抓握' : '踩点';
-    if (isSameSpot) {
-      actionBtnText = curLimb.grip !== gripId ? (isHand ? '换手型' : '换脚法') : '调整';
-    }
+    const hasTop = hold.spots.some((s) => s.id === 'top');
+    const items = hold.spots.map((sp) => {
+      let dx = 0;
+      let dy = 0;
+      if (sp.id === 'top') {
+        dx = 0; dy = -50;
+      } else if (sp.id === 'under') {
+        dx = 0; dy = 50;
+      } else if (sp.id === 'left') {
+        dx = -76; dy = 0;
+      } else if (sp.id === 'right') {
+        dx = 76; dy = 0;
+      } else if (sp.id === 'center') {
+        dx = 0; dy = hasTop ? 50 : -50;
+      }
+      return {
+        id: sp.id,
+        label: sp.label,
+        x: Math.round(cx + dx),
+        y: Math.round(cy + dy)
+      };
+    });
 
+    const rolePrefix = hold.role === 'top' ? 'TOP · ' : (hold.role === 'start' ? '起步 · ' : '');
     this._renderUiState.activeLimb = limbKey;
     this._renderUiState.selectedHoldId = hold.id;
-    this._renderUiState.selectedSpotId = spotId;
+    this._renderUiState.selectedSpotId = defaultSpotId;
 
     this.setData({
       tipBanner: '',
       activeLimb: limbKey,
-      isHandActive: isHand,
-      selectedHold: {
-        id: hold.id,
-        role: hold.role,
-        typeLabel: hold.typeLabel,
-        spots: hold.spots.map((s) => ({ id: s.id, label: s.label }))
-      },
-      selectedSpotId: spotId,
-      selectedGripId: gripId,
-      actionBtnText
-    });
-  },
-
-  _refreshMoveEval() {
-    if (!this.data.selectedHold) return;
-    const hold = this._physics.findHold(this.data.selectedHold.id);
-    if (!hold) return;
-    this._applyHoldSelection(hold, this.data.activeLimb, this.data.selectedSpotId, this.data.selectedGripId);
-  },
-
-  // ================= WXS 重心微调盘零 setData 直通接口 =================
-  onCogWxsInput(payload) {
-    if (!this._physics || !payload) return;
-    this._physics.setCogInput(payload.nx || 0, payload.ny || 0);
-  },
-
-  resetCogCenter() {
-    if (!this._physics) return;
-    this._physics.setCogInput(0, 0);
-    this.setData({ cogSyncToken: this.data.cogSyncToken + 1 });
-    this._refreshMoveEval();
-  },
-
-  // ================= UI 交互事件 =================
-  selectLimb(e) {
-    const limbKey = e.currentTarget.dataset.limb;
-    if (!limbKey || !this._physics) return;
-    const limb = this._physics.limbs[limbKey];
-    const isHand = limb.isHand;
-    this._renderUiState.activeLimb = limbKey;
-
-    if (this.data.selectedHold) {
-      const hold = this._physics.findHold(this.data.selectedHold.id);
-      if (hold) {
-        const nextGrip = isHand === this.data.isHandActive ? this.data.selectedGripId : limb.grip;
-        const nextSpot = this._pickSmartDefaultSpot(hold, limbKey);
-        this._applyHoldSelection(hold, limbKey, nextSpot, nextGrip);
-        return;
+      selectedHold: { id: hold.id, role: hold.role, typeLabel: hold.typeLabel },
+      selectedSpotId: defaultSpotId,
+      radialMenu: {
+        cx: Math.round(cx),
+        cy: Math.round(cy),
+        title: `${rolePrefix}${hold.typeLabel}`,
+        items
       }
-    }
-
-    this.setData({
-      activeLimb: limbKey,
-      isHandActive: isHand,
-      selectedGripId: limb.grip
     });
   },
 
-  selectGripSpot(e) {
+  pickRadialSpot(e) {
     const spotId = e.currentTarget.dataset.spot;
-    if (!spotId || !this.data.selectedHold) return;
+    if (!spotId || !this.data.selectedHold || !this._physics) return;
     const hold = this._physics.findHold(this.data.selectedHold.id);
     if (!hold) return;
-    this._applyHoldSelection(hold, this.data.activeLimb, spotId, this.data.selectedGripId);
+    this._executeSpotMove(hold, this.data.activeLimb, spotId);
   },
 
-  selectGripType(e) {
-    const gripId = e.currentTarget.dataset.grip;
-    if (!gripId) return;
-    if (this.data.selectedHold) {
-      const hold = this._physics.findHold(this.data.selectedHold.id);
-      if (hold) {
-        this._applyHoldSelection(hold, this.data.activeLimb, this.data.selectedSpotId, gripId);
-        // 如果选中的恰好是当前肢体正在抓握的支点与点位，点手型即刻原地换手型！
-        const curLimb = this._physics.limbs[this.data.activeLimb];
-        if (curLimb.holdId === hold.id && curLimb.spotId === this.data.selectedSpotId) {
-          this.confirmLimbMove();
-        }
-        return;
-      }
-    }
-    this.setData({ selectedGripId: gripId });
-  },
-
-  confirmLimbMove() {
-    if (!this.data.selectedHold || !this._physics) return;
-    const res = this._physics.attemptLimbAction(
-      this.data.activeLimb,
-      this.data.selectedHold.id,
-      this.data.selectedSpotId,
-      this.data.selectedGripId
-    );
+  _executeSpotMove(hold, limbKey, spotId) {
+    // 不传 gripId -> 物理引擎自动采用该支点此抓握位置的最佳手型/脚法
+    const res = this._physics.attemptLimbAction(limbKey, hold.id, spotId, '');
+    this.clearSelectedHold();
     if (!res.executed) return;
 
     if (res.outcome === 'missed') {
@@ -725,19 +668,49 @@ Page({
     audio.play('tick', true);
     this._vibrate('light');
 
-    // 视线平滑微微跟随攀爬者上升高度，无需频繁手动拖屏
     const nextPelvisY = Math.max(1.2, Math.min(2.9, this._physics.pose.pelvis[1] + 0.25));
     if (Math.abs(nextPelvisY - this._targetY) > 0.45 && this._targetDist > 1.8) {
       this._targetY = this._targetY * 0.45 + nextPelvisY * 0.55;
     }
+  },
 
-    this._refreshMoveEval();
+  // ================= WXS 重心微调盘零 setData 直通接口 =================
+  onCogWxsInput(payload) {
+    if (!this._physics || !payload) return;
+    this._physics.setCogInput(payload.nx || 0, payload.ny || 0);
+  },
+
+  resetCogCenter() {
+    if (!this._physics) return;
+    this._physics.setCogInput(0, 0);
+    this.setData({ cogSyncToken: this.data.cogSyncToken + 1 });
+  },
+
+  // ================= UI 交互事件 =================
+  selectLimb(e) {
+    const limbKey = e.currentTarget.dataset.limb;
+    if (!limbKey || !this._physics) return;
+    this._renderUiState.activeLimb = limbKey;
+
+    if (this.data.selectedHold) {
+      const hold = this._physics.findHold(this.data.selectedHold.id);
+      if (hold) {
+        const nextSpot = this._pickSmartDefaultSpot(hold, limbKey);
+        this._openRadialMenuForHold(hold, limbKey, nextSpot);
+        return;
+      }
+    }
+
+    this.setData({ activeLimb: limbKey });
   },
 
   clearSelectedHold() {
     this._renderUiState.selectedHoldId = '';
     this._renderUiState.selectedSpotId = '';
-    this.setData({ selectedHold: null });
+    this.setData({
+      selectedHold: null,
+      radialMenu: null
+    });
   },
 
   switchMode(e) {
@@ -790,10 +763,9 @@ Page({
       currentRoute: this.data.routeList[idx],
       showRouteMenu: false,
       selectedHold: null,
+      radialMenu: null,
       resultModal: null,
       activeLimb: 'RH',
-      isHandActive: true,
-      selectedGripId: this._physics.limbs.RH.grip,
       hudStamina: 100,
       hudStability: Math.round(this._physics.stability),
       cogSyncToken: this.data.cogSyncToken + 1
@@ -811,6 +783,7 @@ Page({
 
     this.setData({
       selectedHold: null,
+      radialMenu: null,
       resultModal: null,
       hudStamina: 100,
       hudStability: Math.round(this._physics.stability),
@@ -827,13 +800,12 @@ Page({
     }
     this._lastObservedStatus = 'climbing';
     this.setData({
+      radialMenu: null,
+      selectedHold: null,
       resultModal: null,
       hudStamina: Math.round(this._physics.stamina),
       hudStability: Math.round(this._physics.stability)
     });
-    if (this.data.selectedHold) {
-      this._refreshMoveEval();
-    }
   },
 
   undoFromFall() {
