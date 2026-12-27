@@ -124,79 +124,73 @@
     >{{item.label}}</view>
   </view>
 
-  <!-- ================= 底部周边化半透明操控区（中间完全留空透出岩壁） ================= -->
-  <view class="bottom-hud ui-alpha-{{uiAlphaLevel}}">
-    <!-- 左右分置操控底座：左拇指重心盘 + 右拇指放大版四肢选择与快捷操作 -->
-    <view class="dock-corners">
-      <!-- 左下：WXS 零延迟半透明重心微调盘 -->
-      <view class="cog-widget">
-        <view
-          class="cog-pad glass-panel"
-          prop="{{cogSyncToken}}"
-          change:prop="{{cogWxs.onResetProp}}"
-          catchtouchstart="{{cogWxs.touchStart}}"
-          catchtouchmove="{{cogWxs.touchMove}}"
-          catchtouchend="{{cogWxs.touchEnd}}"
-          catchtouchcancel="{{cogWxs.touchEnd}}"
-        >
-          <view class="cog-cross-h"></view>
-          <view class="cog-cross-v"></view>
-          <view class="cog-ring-inner"></view>
-          <view id="cogKnob" class="cog-knob"></view>
-        </view>
-        <view class="cog-footer">
-          <text class="cog-lbl">重心</text>
-          <text class="cog-reset-link" bindtap="resetCogCenter">归中</text>
-        </view>
-      </view>
+  <!-- 左下独立角标：WXS 零延迟半透明重心微调盘（不包全宽父容器，避免 iOS 同层渲染遮挡底部脚点触控） -->
+  <view class="cog-widget corner-left ui-alpha-{{uiAlphaLevel}}">
+    <view
+      class="cog-pad glass-panel"
+      prop="{{cogSyncToken}}"
+      change:prop="{{cogWxs.onResetProp}}"
+      catchtouchstart="{{cogWxs.touchStart}}"
+      catchtouchmove="{{cogWxs.touchMove}}"
+      catchtouchend="{{cogWxs.touchEnd}}"
+      catchtouchcancel="{{cogWxs.touchEnd}}"
+    >
+      <view class="cog-cross-h"></view>
+      <view class="cog-cross-v"></view>
+      <view class="cog-ring-inner"></view>
+      <view id="cogKnob" class="cog-knob"></view>
+    </view>
+    <view class="cog-footer">
+      <text class="cog-lbl">重心</text>
+      <text class="cog-reset-link" bindtap="resetCogCenter">归中</text>
+    </view>
+  </view>
 
-      <!-- 右下：极简 2×2 四肢切换 + 撤回/视角/重攀 -->
-      <view class="limbs-widget">
-        <view class="limb-grid">
-          <view
-            class="limb-chip glass-pill {{activeLimb === 'LH' ? 'limb-chip-lh' : ''}}"
-            data-limb="LH"
-            bindtap="selectLimb"
-          >
-            <view class="limb-dot dot-lh"></view>
-            <text>左手</text>
-            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.LH.level}}">{{limbForces.LH.kg}}kg</text>
-          </view>
-          <view
-            class="limb-chip glass-pill {{activeLimb === 'RH' ? 'limb-chip-rh' : ''}}"
-            data-limb="RH"
-            bindtap="selectLimb"
-          >
-            <view class="limb-dot dot-rh"></view>
-            <text>右手</text>
-            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.RH.level}}">{{limbForces.RH.kg}}kg</text>
-          </view>
-          <view
-            class="limb-chip glass-pill {{activeLimb === 'LF' ? 'limb-chip-lf' : ''}}"
-            data-limb="LF"
-            bindtap="selectLimb"
-          >
-            <view class="limb-dot dot-lf"></view>
-            <text>左脚</text>
-            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.LF.level}}">{{limbForces.LF.kg}}kg</text>
-          </view>
-          <view
-            class="limb-chip glass-pill {{activeLimb === 'RF' ? 'limb-chip-rf' : ''}}"
-            data-limb="RF"
-            bindtap="selectLimb"
-          >
-            <view class="limb-dot dot-rf"></view>
-            <text>右脚</text>
-            <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.RF.level}}">{{limbForces.RF.kg}}kg</text>
-          </view>
-        </view>
-
-        <view class="quick-tools-row">
-          <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="undoStep">撤回</view>
-          <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="resetCamera">视角</view>
-          <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="restartClimb">重攀</view>
-        </view>
+  <!-- 右下独立角标：放大版 2×2 四肢切换 + 撤回/视角/重攀 -->
+  <view class="limbs-widget corner-right ui-alpha-{{uiAlphaLevel}}">
+    <view class="limb-grid">
+      <view
+        class="limb-chip glass-pill {{activeLimb === 'LH' ? 'limb-chip-lh' : ''}}"
+        data-limb="LH"
+        bindtap="selectLimb"
+      >
+        <view class="limb-dot dot-lh"></view>
+        <text>左手</text>
+        <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.LH.level}}">{{limbForces.LH.kg}}kg</text>
       </view>
+      <view
+        class="limb-chip glass-pill {{activeLimb === 'RH' ? 'limb-chip-rh' : ''}}"
+        data-limb="RH"
+        bindtap="selectLimb"
+      >
+        <view class="limb-dot dot-rh"></view>
+        <text>右手</text>
+        <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.RH.level}}">{{limbForces.RH.kg}}kg</text>
+      </view>
+      <view
+        class="limb-chip glass-pill {{activeLimb === 'LF' ? 'limb-chip-lf' : ''}}"
+        data-limb="LF"
+        bindtap="selectLimb"
+      >
+        <view class="limb-dot dot-lf"></view>
+        <text>左脚</text>
+        <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.LF.level}}">{{limbForces.LF.kg}}kg</text>
+      </view>
+      <view
+        class="limb-chip glass-pill {{activeLimb === 'RF' ? 'limb-chip-rf' : ''}}"
+        data-limb="RF"
+        bindtap="selectLimb"
+      >
+        <view class="limb-dot dot-rf"></view>
+        <text>右脚</text>
+        <text wx:if="{{showForceVectors}}" class="limb-force force-{{limbForces.RF.level}}">{{limbForces.RF.kg}}kg</text>
+      </view>
+    </view>
+
+    <view class="quick-tools-row">
+      <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="undoStep">撤回</view>
+      <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="resetCamera">视角</view>
+      <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="restartClimb">重攀</view>
     </view>
   </view>
 

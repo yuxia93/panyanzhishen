@@ -575,6 +575,21 @@ page {
   pointer-events: none;
 }
 
+/* 左下角与右下角独立绝对定位（绝不使用全宽底部容器遮挡 WebGL 画布脚点触控！） */
+.corner-left {
+  position: absolute;
+  left: 18rpx;
+  bottom: calc(18rpx + env(safe-area-inset-bottom));
+  z-index: 10;
+}
+
+.corner-right {
+  position: absolute;
+  right: 18rpx;
+  bottom: calc(18rpx + env(safe-area-inset-bottom));
+  z-index: 10;
+}
+
 /* 左下角：重心微调盘 */
 .cog-widget {
   display: flex;
