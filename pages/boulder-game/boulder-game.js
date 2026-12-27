@@ -90,6 +90,7 @@ Page({
   _rayOrigin: new Float32Array(3),
   _rayDir: new Float32Array(3),
   _projBuf: new Float32Array(3),
+  _worldTmp: new Float32Array(3),
 
   // 手势跟踪
   _touchMode: 'none', // 'orbit' | 'pinch'
@@ -387,8 +388,8 @@ Page({
   // ================= 3D 画布手势：单指旋转调视角、双指捏合缩放&平移、点击拾取支点与抓握点位 =================
   _extractPt(touch) {
     const rect = this._canvasRect || { left: 0, top: 0 };
-    const x = typeof touch.clientX === 'number' ? (touch.clientX - rect.left) : touch.x;
-    const y = typeof touch.clientY === 'number' ? (touch.clientY - rect.top) : touch.y;
+    const x = typeof touch.x === 'number' ? touch.x : (touch.clientX - rect.left);
+    const y = typeof touch.y === 'number' ? touch.y : (touch.clientY - rect.top);
     return { x, y };
   },
 
@@ -448,11 +449,14 @@ Page({
       this._movedDist += Math.hypot(dx, dy);
       this._lastSinglePt = pt;
 
-      if (this._movedDist > 10 && this.data.radialMenu) {
-        this.clearSelectedHold();
+      // 6px 防误触死区：轻点支点时绝不晃动视角导致坐标偏移
+      if (this._movedDist > 6) {
+        if (this.data.radialMenu) {
+          this.clearSelectedHold();
+        }
+        this._targetYaw = Math.max(-1.24, Math.min(1.24, this._targetYaw - dx * 0.0075));
+        this._targetPitch = Math.max(-0.48, Math.min(0.78, this._targetPitch + dy * 0.0068));
       }
-      this._targetYaw = Math.max(-1.24, Math.min(1.24, this._targetYaw - dx * 0.0075));
-      this._targetPitch = Math.max(-0.48, Math.min(0.78, this._targetPitch + dy * 0.0068));
     }
   },
 
@@ -472,7 +476,7 @@ Page({
 
     if (wasOrbit && this._touchStartPt) {
       const dur = Date.now() - this._touchStartPt.time;
-      if (this._movedDist < 16 && dur < 420) {
+      if (this._movedDist < 20 && dur < 500) {
         const tapPt = (e.changedTouches && e.changedTouches[0])
           ? this._extractPt(e.changedTouches[0])
           : this._touchStartPt;
@@ -485,18 +489,19 @@ Page({
   _handle3DTap(sx, sy) {
     if (!this._renderer || !this._physics || this._physics.status !== 'climbing') return;
     const { width, height } = this._canvasRect;
+    // 确保投影矩阵与当前帧相机 100% 同步
+    this._renderer.updateCamera(this._camX, this._camY, this._camZ, this._camYaw, this._camPitch, this._camDist);
     const vpMat = this._renderer.vpMat;
-    math3d.screenToRay(this._rayOrigin, this._rayDir, this._renderer.invVpMat, sx, sy, width, height);
-
     const route = this._routes[this.data.routeIndex];
     const proj = this._projBuf;
+    const wt = this._worldTmp;
 
-    // 1. 优先检测是否直接点中了【已选支点表面上的某个 3D 抓握位置靶点】（屏幕像素距离拾取）
+    // 1. 若已展开支点菜单，优先检测是否直接点中 3D 支点表面抓握靶点
     if (this.data.selectedHold) {
       const curHold = this._physics.findHold(this.data.selectedHold.id);
       if (curHold && curHold.spots) {
         let bestSpot = null;
-        let bestSpotPx = this._camDist < 2.2 ? 28 : 18;
+        let bestSpotPx = this._camDist < 2.2 ? 26 : 16;
         for (let i = 0; i < curHold.spots.length; i++) {
           const sp = curHold.spots[i];
           math3d.projectWorldToScreen(
@@ -522,24 +527,61 @@ Page({
       }
     }
 
-    // 2. 检测全岩壁支点：结合 3D 射线命中 + 屏幕像素自适应热区（不放大也能精准点中脚点与小支点！）
+    // 2. 精确 2D 轮廓包围盒拾取：按每种支点真实雕塑边界（6 个 3D 极值点：中心、前凸顶、上下左右外缘）投影到屏幕，
+    //    求指尖到支点真实屏幕外框的距离 edgeDist（点在图案内部 edgeDist=0 必中；边缘外仅留 10~12px 指尖自然容差）
+    const typeExtent = {
+      jug: [1.35, 0.95, 0.85],
+      crimp: [1.32, 0.78, 0.62],
+      sloper: [1.32, 1.22, 0.86],
+      pinch: [0.76, 1.48, 0.72],
+      pocket: [1.14, 1.10, 0.74],
+      foothold: [0.98, 0.82, 0.66]
+    };
+
     let hitHold = null;
-    let bestScorePx = Infinity;
+    let bestEdgeDist = Infinity;
+    let bestCenterDist = Infinity;
+
     for (let i = 0; i < route.holds.length; i++) {
       const h = route.holds[i];
-      math3d.projectWorldToScreen(proj, vpMat, h.hitX, h.hitY, h.hitZ, width, height);
-      if (proj[2] < -1 || proj[2] > 1) continue;
+      const ext = typeExtent[h.type] || typeExtent.jug;
+      const probes = [
+        [0, 0, ext[2] * 0.5],
+        [0, 0, ext[2]],
+        [-ext[0], 0, 0.12],
+        [ext[0], 0, 0.12],
+        [0, ext[1], 0.12],
+        [0, -ext[1], 0.12]
+      ];
 
-      const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
-      // 3D 精确射线命中或落入屏幕友好热区（不放大时脚点给足 58px 超大热区，手点给足 46px）
-      const rayT = math3d.intersectRaySphere(this._rayOrigin, this._rayDir, h.hitX, h.hitY, h.hitZ, h.hitRadius);
-      const maxTapPx = (h.role === 'foot' || h.type === 'foothold') ? 58 : 46;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      let cx = 0, cy = 0;
+      let valid = false;
 
-      if (rayT > 0 || dPx <= maxTapPx) {
-        // 优先取离手指屏幕像素最近的支点；直接射线命中且几乎同距时略微优先
-        const score = rayT > 0 ? dPx * 0.85 : dPx;
-        if (score < bestScorePx) {
-          bestScorePx = score;
+      for (let p = 0; p < probes.length; p++) {
+        const lp = probes[p];
+        math3d.transformPointMat4(wt, h.modelMat, lp[0], lp[1], lp[2]);
+        math3d.projectWorldToScreen(proj, vpMat, wt[0], wt[1], wt[2], width, height);
+        if (proj[2] < -1 || proj[2] > 1) continue;
+        valid = true;
+        if (p === 0) { cx = proj[0]; cy = proj[1]; }
+        if (proj[0] < minX) minX = proj[0];
+        if (proj[0] > maxX) maxX = proj[0];
+        if (proj[1] < minY) minY = proj[1];
+        if (proj[1] > maxY) maxY = proj[1];
+      }
+      if (!valid) continue;
+
+      const dx = Math.max(minX - sx, 0, sx - maxX);
+      const dy = Math.max(minY - sy, 0, sy - maxY);
+      const edgeDist = Math.hypot(dx, dy);
+      const centerDist = Math.hypot(sx - cx, sy - cy);
+      const marginPx = (h.role === 'foot' || h.type === 'foothold') ? 12 : 10;
+
+      if (edgeDist <= marginPx) {
+        if (edgeDist < bestEdgeDist - 0.5 || (Math.abs(edgeDist - bestEdgeDist) <= 0.5 && centerDist < bestCenterDist)) {
+          bestEdgeDist = edgeDist;
+          bestCenterDist = centerDist;
           hitHold = h;
         }
       }

@@ -419,7 +419,10 @@ class BoulderRenderer {
     this.width = width || 375;
     this.height = height || 667;
     this.dpr = dpr || 2;
-    this.gl.viewport(0, 0, Math.round(this.width * this.dpr), Math.round(this.height * this.dpr));
+    const gl = this.gl;
+    const vw = gl.drawingBufferWidth || Math.round(this.width * this.dpr);
+    const vh = gl.drawingBufferHeight || Math.round(this.height * this.dpr);
+    gl.viewport(0, 0, vw, vh);
   }
 
   setRouteEnvironment(route) {
