@@ -479,6 +479,7 @@ function buildAllRoutes() {
       themeColor: [0.08, 0.72, 0.65],
       holdCapacityScale: 1.06,
       getWallZ: w.getWallZ,
+      sampleWall: w.sampleWall,
       wallPanels: w.wallPanels,
       volumes: [],
       holds: [
@@ -529,6 +530,7 @@ function buildAllRoutes() {
       themeColor: [0.96, 0.64, 0.08],
       holdCapacityScale: 0.96,
       getWallZ: w.getWallZ,
+      sampleWall: w.sampleWall,
       wallPanels: w.wallPanels,
       volumes: [
         { base: volBase, apex: volApex, color: [0.24, 0.29, 0.36] }
@@ -573,6 +575,7 @@ function buildAllRoutes() {
       themeColor: [0.94, 0.27, 0.32],
       holdCapacityScale: 0.95,
       getWallZ: w.getWallZ,
+      sampleWall: w.sampleWall,
       wallPanels: w.wallPanels,
       volumes: [],
       holds: [
@@ -622,6 +625,7 @@ function buildAllRoutes() {
       themeColor: [0.64, 0.32, 0.96],
       holdCapacityScale: 0.92,
       getWallZ: w.getWallZ,
+      sampleWall: w.sampleWall,
       wallPanels: w.wallPanels,
       volumes: [
         { base: volBase, apex: volApex, color: [0.22, 0.25, 0.33] }

@@ -843,6 +843,17 @@ Page({
     });
   },
 
+  kickWallAction() {
+    if (!this._physics || this._physics.status !== 'climbing') return;
+    const res = this._physics.kickWallFoot(this.data.activeLimb);
+    if (!res.executed) return;
+    this._renderUiState.activeLimb = res.limbKey;
+    this.clearSelectedHold();
+    this.setData({ activeLimb: res.limbKey });
+    audio.play('tick', true);
+    this._vibrate('light');
+  },
+
   undoFromFall() {
     this.undoStep();
   },

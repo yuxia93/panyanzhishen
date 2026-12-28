@@ -758,11 +758,18 @@ page {
 }
 
 .mini-tool {
-  height: 46rpx;
-  line-height: 46rpx;
+  height: 48rpx;
+  line-height: 48rpx;
   padding: 0 18rpx;
   font-size: 21rpx;
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.mini-tool-kick {
+  background-color: rgba(245, 158, 11, 0.34);
+  border-color: rgba(253, 224, 71, 0.58);
+  color: #FEF3C7;
+  font-weight: 600;
 }
 
 /* ================= 完攀 / 脱落 结算卡片 ================= */

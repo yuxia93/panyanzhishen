@@ -811,6 +811,20 @@ class BoulderRenderer {
         rScale, rScale, 0.022
       );
       this._drawPrim(this.tmpMat, col[0], col[1], col[2], ringAlpha, 0.85);
+
+      // 若脚正处于空白岩壁悬空踢抵/旗帜脚状态，在墙面落点绘制一圈淡淡的橡胶抵墙印记环
+      if (!limb.isHand && limb.isWallSmear && limb.inContact) {
+        math3d.composeHoldMatrix(
+          this.tmpMat,
+          limb.currPos[0] - limb.wallNormal[0] * 0.012,
+          limb.currPos[1] - limb.wallNormal[1] * 0.012,
+          limb.currPos[2] - limb.wallNormal[2] * 0.012,
+          limb.wallNormal[0], limb.wallNormal[1], limb.wallNormal[2],
+          0,
+          0.075, 0.075, 0.015
+        );
+        this._drawPrim(this.tmpMat, 0.92, 0.96, 0.98, 0.45, 0.85);
+      }
     }
 
     // 1.5 手点与脚点实时 3D 受力矢量箭头（仅对真实接触岩点的肢体绘制；离点肢体受力为 0，不显示箭头）

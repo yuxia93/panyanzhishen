@@ -188,6 +188,7 @@
     </view>
 
     <view class="quick-tools-row">
+      <view class="mini-tool mini-tool-kick glass-pill" hover-class="pill-active" bindtap="kickWallAction">踢墙</view>
       <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="undoStep">撤回</view>
       <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="resetCamera">视角</view>
       <view class="mini-tool glass-pill" hover-class="pill-active" bindtap="restartClimb">重攀</view>
