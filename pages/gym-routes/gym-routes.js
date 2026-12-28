@@ -2,7 +2,6 @@ const social = require('../../utils/social');
 const cloud = require('../../utils/cloud');
 const storage = require('../../utils/storage');
 const routePoints = require('../../utils/route-points');
-const routeVision = require('../../utils/route-vision');
 
 function createDefaultAddForm() {
   const defaultColor = storage.HOLD_COLORS[3] || storage.HOLD_COLORS[0];
@@ -40,8 +39,6 @@ Page({
     showAddModal: false,
     editingRouteId: '',
     submittingAdd: false,
-    recognizingImage: false,
-    recognizeHint: '',
     holdColors: storage.HOLD_COLORS,
     currentGradeOptions: storage.BOULDER_GRADES,
     currentTapeGradeMap: storage.getGymTapeGradeMap(storage.PRESET_GYMS[0]),
@@ -50,9 +47,6 @@ Page({
   },
 
   _draftUploadedImages: [],
-  _userTouchedColor: false,
-  _userTouchedGrade: false,
-  _recognizeSeq: 0,
 
   onShow() {
     this.loadGymRoutes();
@@ -249,14 +243,9 @@ Page({
   openAddModal() {
     if (!this.data.canAddCurrentGym) return;
     this._draftUploadedImages = [];
-    this._userTouchedColor = false;
-    this._userTouchedGrade = false;
-    this._recognizeSeq += 1;
     this.setData({
       showAddModal: true,
       editingRouteId: '',
-      recognizingImage: false,
-      recognizeHint: '',
       currentGradeOptions: storage.BOULDER_GRADES,
       currentTapeGradeMap: storage.getGymTapeGradeMap(this.data.selectedGym),
       addGradeIndex: 3,
@@ -277,14 +266,9 @@ Page({
     const defaultColor = storage.HOLD_COLORS[3] || storage.HOLD_COLORS[0];
 
     this._draftUploadedImages = [];
-    this._userTouchedColor = true;
-    this._userTouchedGrade = true;
-    this._recognizeSeq += 1;
     this.setData({
       showAddModal: true,
       editingRouteId: id,
-      recognizingImage: false,
-      recognizeHint: '',
       currentGradeOptions: options,
       currentTapeGradeMap: storage.getGymTapeGradeMap(this.data.selectedGym),
       addGradeIndex: gradeIdx,
@@ -301,19 +285,17 @@ Page({
   },
 
   closeAddModal() {
-    this._recognizeSeq += 1;
     if (this._draftUploadedImages.length > 0) {
       cloud.deleteCloudFiles(this._draftUploadedImages);
       this._draftUploadedImages = [];
     }
-    this.setData({ showAddModal: false, editingRouteId: '', recognizingImage: false, recognizeHint: '' });
+    this.setData({ showAddModal: false, editingRouteId: '' });
   },
 
   selectAddRouteType(e) {
     const type = e.currentTarget.dataset.type === 'lead' ? 'lead' : 'boulder';
     const options = type === 'lead' ? storage.ROUTE_GRADES : storage.BOULDER_GRADES;
     const defaultIdx = type === 'lead' ? Math.min(4, options.length - 1) : Math.min(3, options.length - 1);
-    this._userTouchedGrade = true;
     this.setData({
       currentGradeOptions: options,
       addGradeIndex: defaultIdx,
@@ -325,7 +307,6 @@ Page({
   onAddGradeChange(e) {
     const idx = Number(e.detail.value);
     const grade = this.data.currentGradeOptions[idx] || '';
-    this._userTouchedGrade = true;
     this.setData({
       addGradeIndex: idx,
       'addForm.grade': grade
@@ -337,7 +318,6 @@ Page({
     if (!grade) return;
     const idx = storage.BOULDER_GRADES.indexOf(grade);
     if (idx < 0) return;
-    this._userTouchedGrade = true;
     this.setData({
       currentGradeOptions: storage.BOULDER_GRADES,
       addGradeIndex: idx,
@@ -350,74 +330,11 @@ Page({
     const idx = Number(e.currentTarget.dataset.idx);
     const c = this.data.holdColors[idx];
     if (!c) return;
-    this._userTouchedColor = true;
     this.setData({
       'addForm.colorName': c.name,
       'addForm.colorHex': c.hex,
       'addForm.colorBorder': c.border
     });
-  },
-
-  async _autoRecognizeUploadedImage(localFilePath) {
-    if (!localFilePath || this.data.editingRouteId) return;
-    const seq = ++this._recognizeSeq;
-    this.setData({ recognizingImage: true, recognizeHint: '正在自动识别画圈岩点颜色与贴条难度...' });
-    try {
-      const res = await routeVision.recognizeLocalRouteImage(
-        localFilePath,
-        this.data.selectedGym,
-        this.data.addForm.routeType
-      );
-      if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
-
-      if (res && res.denied) {
-        this.setData({ recognizingImage: false, recognizeHint: '' });
-        return;
-      }
-
-      const patch = { recognizingImage: false };
-      const parts = [];
-
-      if (res && res.colorName && !this._userTouchedColor) {
-        const matched = this.data.holdColors.find((c) => c.name === res.colorName);
-        if (matched) {
-          patch['addForm.colorName'] = matched.name;
-          patch['addForm.colorHex'] = matched.hex;
-          patch['addForm.colorBorder'] = matched.border;
-          parts.push(`${matched.name}岩点`);
-        }
-      }
-
-      if (
-        res &&
-        res.grade &&
-        this.data.addForm.routeType !== 'lead' &&
-        !this._userTouchedGrade
-      ) {
-        const gIdx = storage.BOULDER_GRADES.indexOf(res.grade);
-        if (gIdx >= 0) {
-          patch.currentGradeOptions = storage.BOULDER_GRADES;
-          patch.addGradeIndex = gIdx;
-          patch['addForm.grade'] = res.grade;
-          parts.push(res.tapeColor ? `${res.tapeColor.slice(0, 1)}条(${res.grade})` : res.grade);
-        }
-      }
-
-      patch.recognizeHint = parts.length > 0
-        ? `已自动识别：${parts.join(' · ')}，可手动修改`
-        : (res && res.reason ? `${res.reason}（可手动修改）` : '未识别出明确岩点/贴条，已使用默认值，可手动修改');
-      if (parts.length === 0 && res && res.reason) {
-        console.warn('[gym-routes] recognizeLocalRouteImage reason:', res.reason);
-      }
-      this.setData(patch);
-    } catch (err) {
-      if (seq !== this._recognizeSeq || !this.data.showAddModal) return;
-      console.warn('[gym-routes] recognizeLocalRouteImage failed:', err);
-      this.setData({
-        recognizingImage: false,
-        recognizeHint: '自动识别暂不可用，已使用默认值，可手动修改'
-      });
-    }
   },
 
   onAddRouteDescInput(e) {
@@ -450,15 +367,11 @@ Page({
             })
           );
           const valid = uploaded.filter(Boolean);
-          const hadImagesBefore = this.data.addForm.images.length > 0;
           this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
           this.setData({
             'addForm.images': [...this.data.addForm.images, ...valid],
             imageUrlMap: { ...this.data.imageUrlMap, ...localMapPatch }
           });
-          if (!hadImagesBefore && files[0] && files[0].tempFilePath && !this.data.editingRouteId) {
-            this._autoRecognizeUploadedImage(files[0].tempFilePath);
-          }
         } catch (err) {
           console.error('[gym-routes] uploadImage failed:', err);
           errText = cloud.formatCloudError(err, '图片上传失败');

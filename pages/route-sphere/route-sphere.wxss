@@ -2382,18 +2382,3 @@
   border-radius: 50%;
   border: 2rpx solid transparent;
 }
-.ai-recog-tip {
-  margin-top: 10rpx;
-  padding: 10rpx 14rpx;
-  border-radius: 12rpx;
-  background-color: #E6F8F4;
-  border: 1rpx solid #B8E6DC;
-  font-size: 21rpx;
-  line-height: 1.45;
-  color: #0F766E;
-}
-.ai-recog-loading {
-  background-color: #F0F9FF;
-  border-color: #BAE6FD;
-  color: #0369A1;
-}

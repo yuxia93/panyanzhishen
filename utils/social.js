@@ -52,8 +52,5 @@ module.exports = {
   updateGymRoute: (gymRouteId, route) => callSocial('updateGymRoute', { gymRouteId, route }),
   removeGymRoute: (gymRouteId) => callSocial('removeGymRoute', { gymRouteId }),
   joinGymRouteToSphere: (gymRouteId) => callSocial('joinGymRouteToSphere', { gymRouteId }),
-  getVisionConfig: () => callSocial('getVisionConfig'),
-  recognizeRouteImage: (fileID, gym, routeType = 'boulder', imageUrl = '') =>
-    callSocial('recognizeRouteImage', { fileID, gym, routeType, imageUrl }),
   checkText: (content, scene = 2) => callSocial('checkText', { content, scene })
 };

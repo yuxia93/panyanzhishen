@@ -224,9 +224,6 @@
               <text class="add-img-txt">上传图片</text>
             </view>
           </view>
-          <view wx:if="{{recognizingImage || recognizeHint}}" class="ai-recog-tip {{recognizingImage ? 'ai-recog-loading' : ''}}">
-            ✦ {{recognizeHint}}
-          </view>
         </view>
 
         <view class="form-group form-group-last">
