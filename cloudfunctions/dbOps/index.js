@@ -126,6 +126,27 @@ function postJsonHttps(urlStr, headers, bodyObj, timeoutMs = 15000) {
   });
 }
 
+async function getVisionConfig(myOpenid) {
+  const db = cloud.database();
+  const approvedGyms = await getUserApprovedGyms(db, myOpenid);
+  if (!approvedGyms || approvedGyms.length === 0) {
+    return { code: 403, message: '仅认证岩馆管理员可使用自动识图' };
+  }
+  const apiKey = String(process.env.DASHSCOPE_API_KEY || '').trim();
+  if (!apiKey) {
+    return { code: 0, enabled: false, reason: '未配置视觉模型密钥' };
+  }
+  return {
+    code: 0,
+    enabled: true,
+    apiKey,
+    endpoint: String(
+      process.env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
+    ).trim(),
+    model: String(process.env.DASHSCOPE_VL_MODEL || 'qwen3-vl-plus').trim()
+  };
+}
+
 async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boulder', passedImageUrl = '') {
   const fid = String(fileID || '').trim();
   const directUrl = String(passedImageUrl || '').trim();
@@ -193,31 +214,57 @@ async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boul
     '{"holdColor":"","tapeColor":"","printedGrade":"","confidence":0.85}'
   ].join('\n');
 
-  const model = String(process.env.DASHSCOPE_VL_MODEL || 'qwen-vl-plus').trim();
+  const envModel = String(process.env.DASHSCOPE_VL_MODEL || '').trim();
+  const candidateModels = Array.from(
+    new Set(
+      [envModel, 'qwen3-vl-plus', 'qwen3-vl-flash', 'qwen-vl-max', 'qwen2.5-vl-72b-instruct'].filter(Boolean)
+    )
+  );
   const endpoint = String(
     process.env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
   ).trim();
 
   try {
-    const resp = await postJsonHttps(
-      endpoint,
-      { Authorization: `Bearer ${apiKey}` },
-      {
-        model,
-        temperature: 0.1,
-        max_tokens: 180,
-        messages: [
+    let resp = null;
+    let lastErr = null;
+    for (let mi = 0; mi < candidateModels.length; mi += 1) {
+      const model = candidateModels[mi];
+      try {
+        resp = await postJsonHttps(
+          endpoint,
+          { Authorization: `Bearer ${apiKey}` },
           {
-            role: 'user',
-            content: [
-              { type: 'image_url', image_url: { url: imageUrl } },
-              { type: 'text', text: promptText }
+            model,
+            temperature: 0.1,
+            max_tokens: 180,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'image_url', image_url: { url: imageUrl } },
+                  { type: 'text', text: promptText }
+                ]
+              }
             ]
-          }
-        ]
-      },
-      15000
-    );
+          },
+          15000
+        );
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        const msg = String((e && e.message) || '');
+        // 仅当 404 model_not_found 时自动回退尝试下一个候选视觉模型
+        if (msg.includes('HTTP 404') || msg.includes('model_not_found')) {
+          console.warn(`[dbOps] recognizeRouteImage model ${model} not found, trying fallback...`);
+          continue;
+        }
+        throw e;
+      }
+    }
+    if (!resp && lastErr) {
+      throw lastErr;
+    }
 
     const rawContent =
       resp &&
@@ -258,6 +305,8 @@ async function recognizeRouteImage(myOpenid, fileID, gym = '', routeType = 'boul
       reason = '千问 API Key 无效或未开通(401)';
     } else if (errMsg.includes('HTTP 403')) {
       reason = '千问模型无访问权限(403)';
+    } else if (errMsg.includes('HTTP 404') || errMsg.includes('model_not_found')) {
+      reason = '千问视觉模型不存在(404)，请检查 DASHSCOPE_VL_MODEL';
     } else if (errMsg.includes('HTTP 429')) {
       reason = '千问调用频率或额度受限(429)';
     } else if (errMsg.includes('超时')) {
@@ -2340,6 +2389,8 @@ exports.main = async (event = {}) => {
       return removeGymRoute(myOpenid, event.gymRouteId);
     case 'joinGymRouteToSphere':
       return joinGymRouteToSphere(myOpenid, event.gymRouteId);
+    case 'getVisionConfig':
+      return getVisionConfig(myOpenid);
     case 'recognizeRouteImage':
       return recognizeRouteImage(myOpenid, event.fileID, event.gym, event.routeType, event.imageUrl);
     // 好友 / 留言（体验版 play 兼容）
