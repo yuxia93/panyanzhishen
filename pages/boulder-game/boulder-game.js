@@ -70,6 +70,8 @@ Page({
   _lastHudSyncMs: 0,
   _lastObservedStatus: 'climbing',
   _tipTimer: null,
+  _rectSyncTimer: null,
+  _dpr: 2,
 
   // 3D 相机平滑阻尼状态（支持微距观察支点细节 0.72m ~ 全景 5.2m）
   _camYaw: 0.08,
@@ -167,6 +169,10 @@ Page({
       clearTimeout(this._tipTimer);
       this._tipTimer = null;
     }
+    if (this._rectSyncTimer) {
+      clearTimeout(this._rectSyncTimer);
+      this._rectSyncTimer = null;
+    }
     if (this._renderer) {
       this._renderer.destroy();
       this._renderer = null;
@@ -211,9 +217,12 @@ Page({
 
         this._canvas = canvas;
         this._gl = gl;
+        this._dpr = dpr;
+        // 注意：onReady 时 iOS 页面右滑进入动画可能尚未结束，info.left 可能存在几十像素瞬态偏移，
+        // 全屏画布初始强制取 left=0, top=0，并在动画结束后二次校准真实 boundingClientRect！
         this._canvasRect = {
-          left: info.left || 0,
-          top: info.top || 0,
+          left: 0,
+          top: 0,
           width,
           height
         };
@@ -223,7 +232,34 @@ Page({
         this._renderer.setRouteEnvironment(this._routes[this.data.routeIndex]);
 
         this._startLoop();
+
+        this._rectSyncTimer = setTimeout(() => {
+          this._refreshCanvasRect();
+        }, 450);
       });
+  },
+
+  _refreshCanvasRect() {
+    if (!this._canvas || !this._renderer) return;
+    wx.createSelectorQuery()
+      .in(this)
+      .select('#boulderGlCanvas')
+      .boundingClientRect((rect) => {
+        if (!rect || !rect.width || !rect.height) return;
+        const prev = this._canvasRect;
+        this._canvasRect = {
+          left: rect.left || 0,
+          top: rect.top || 0,
+          width: rect.width,
+          height: rect.height
+        };
+        if (Math.abs(rect.width - prev.width) > 1 || Math.abs(rect.height - prev.height) > 1) {
+          this._canvas.width = Math.round(rect.width * this._dpr);
+          this._canvas.height = Math.round(rect.height * this._dpr);
+          this._renderer.resize(rect.width, rect.height, this._dpr);
+        }
+      })
+      .exec();
   },
 
   _requestFrame(cb) {
@@ -385,11 +421,23 @@ Page({
     }
   },
 
-  // ================= 3D 画布手势：单指旋转调视角、双指捏合缩放&平移、点击拾取支点与抓握点位 =================
+  // ================= 3D 画布手势：单指旋转调视角、双指捏合缩放&平移、屏幕空间最近邻拾取支点 =================
   _extractPt(touch) {
-    const rect = this._canvasRect || { left: 0, top: 0 };
-    const x = typeof touch.x === 'number' ? touch.x : (touch.clientX - rect.left);
-    const y = typeof touch.y === 'number' ? touch.y : (touch.clientY - rect.top);
+    const rect = this._canvasRect || { left: 0, top: 0, width: 375, height: 667 };
+    let x;
+    let y;
+    if (typeof touch.clientX === 'number' && typeof touch.clientY === 'number') {
+      x = touch.clientX - rect.left;
+      y = touch.clientY - rect.top;
+    } else {
+      x = touch.x || 0;
+      y = touch.y || 0;
+      // 防御极少数环境返回乘过 DPR 的物理像素坐标
+      if (rect.width > 0 && x > rect.width * 1.15 && this._dpr > 1) {
+        x /= this._dpr;
+        y /= this._dpr;
+      }
+    }
     return { x, y };
   },
 
@@ -449,8 +497,8 @@ Page({
       this._movedDist += Math.hypot(dx, dy);
       this._lastSinglePt = pt;
 
-      // 6px 防误触死区：轻点支点时绝不晃动视角导致坐标偏移
-      if (this._movedDist > 6) {
+      // 10px 轻点防抖阈值：手指按压肉垫形变产生 4~10px 微滑时不旋转镜头、不吞点击事件
+      if (this._movedDist > 10) {
         if (this.data.radialMenu) {
           this.clearSelectedHold();
         }
@@ -476,7 +524,7 @@ Page({
 
     if (wasOrbit && this._touchStartPt) {
       const dur = Date.now() - this._touchStartPt.time;
-      if (this._movedDist < 20 && dur < 500) {
+      if (this._movedDist <= 12 && dur < 450) {
         const tapPt = (e.changedTouches && e.changedTouches[0])
           ? this._extractPt(e.changedTouches[0])
           : this._touchStartPt;
@@ -486,104 +534,49 @@ Page({
     this._touchStartPt = null;
   },
 
-  _handle3DTap(sx, sy) {
+  /**
+   * 移动端 3D 拾取最佳实践：两阶段交互 + 屏幕空间最近邻拾取 + 动态保底逻辑像素热区
+   * - 第一阶段点击画布只匹配「支点本身」（完全跳过人物肢体、力度箭头、重心环与微小子抓位圆点干扰）
+   * - 命中后在支点四周弹出大号抓位胶囊按钮供第二阶段点选
+   */
+  _handle3DTap(tx, ty) {
     if (!this._renderer || !this._physics || this._physics.status !== 'climbing') return;
     const { width, height } = this._canvasRect;
-    // 确保投影矩阵与当前帧相机 100% 同步
     this._renderer.updateCamera(this._camX, this._camY, this._camZ, this._camYaw, this._camPitch, this._camDist);
     const vpMat = this._renderer.vpMat;
     const route = this._routes[this.data.routeIndex];
     const proj = this._projBuf;
     const wt = this._worldTmp;
 
-    // 1. 若已展开支点菜单，优先检测是否直接点中 3D 支点表面抓握靶点
-    if (this.data.selectedHold) {
-      const curHold = this._physics.findHold(this.data.selectedHold.id);
-      if (curHold && curHold.spots) {
-        let bestSpot = null;
-        let bestSpotPx = this._camDist < 2.2 ? 26 : 16;
-        for (let i = 0; i < curHold.spots.length; i++) {
-          const sp = curHold.spots[i];
-          math3d.projectWorldToScreen(
-            proj,
-            vpMat,
-            sp.wx + curHold.nx * 0.016,
-            sp.wy + curHold.ny * 0.016,
-            sp.wz + curHold.nz * 0.016,
-            width,
-            height
-          );
-          if (proj[2] < -1 || proj[2] > 1) continue;
-          const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
-          if (dPx < bestSpotPx) {
-            bestSpotPx = dPx;
-            bestSpot = sp;
-          }
-        }
-        if (bestSpot) {
-          this._executeSpotMove(curHold, this.data.activeLimb, bestSpot.id);
-          return;
-        }
-      }
-    }
-
-    // 2. 精确 2D 轮廓包围盒拾取：按每种支点真实雕塑边界（6 个 3D 极值点：中心、前凸顶、上下左右外缘）投影到屏幕，
-    //    求指尖到支点真实屏幕外框的距离 edgeDist（点在图案内部 edgeDist=0 必中；边缘外仅留 10~12px 指尖自然容差）
-    const typeExtent = {
-      jug: [1.35, 0.95, 0.85],
-      crimp: [1.32, 0.78, 0.62],
-      sloper: [1.32, 1.22, 0.86],
-      pinch: [0.76, 1.48, 0.72],
-      pocket: [1.14, 1.10, 0.74],
-      foothold: [0.98, 0.82, 0.66]
-    };
+    // 保底最小触控半径（逻辑 CSS px）：缩小时稳稳命中脚点，又不会跨半屏误触空白区
+    const MIN_HIT_RADIUS_PX = 34;
 
     let hitHold = null;
-    let bestEdgeDist = Infinity;
-    let bestCenterDist = Infinity;
+    let bestDist = Infinity;
 
     for (let i = 0; i < route.holds.length; i++) {
       const h = route.holds[i];
-      const ext = typeExtent[h.type] || typeExtent.jug;
-      const probes = [
-        [0, 0, ext[2] * 0.5],
-        [0, 0, ext[2]],
-        [-ext[0], 0, 0.12],
-        [ext[0], 0, 0.12],
-        [0, ext[1], 0.12],
-        [0, -ext[1], 0.12]
-      ];
+      // 1. 投影支点 3D 视觉中心到与 tx/ty 完全一致的逻辑像素坐标系
+      math3d.projectWorldToScreen(proj, vpMat, h.hitX, h.hitY, h.hitZ, width, height);
+      if (proj[2] < -1 || proj[2] > 1) continue;
+      const sx = proj[0];
+      const sy = proj[1];
 
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      let cx = 0, cy = 0;
-      let valid = false;
+      // 2. 投影支点外缘估算当前缩放下的真实屏幕半径，放大视角时热区随支点同步放大
+      math3d.transformPointMat4(wt, h.modelMat, 1.15, 0, 0.2);
+      math3d.projectWorldToScreen(proj, vpMat, wt[0], wt[1], wt[2], width, height);
+      const edgeRx = Math.hypot(proj[0] - sx, proj[1] - sy);
+      math3d.transformPointMat4(wt, h.modelMat, 0, 1.15, 0.2);
+      math3d.projectWorldToScreen(proj, vpMat, wt[0], wt[1], wt[2], width, height);
+      const edgeRy = Math.hypot(proj[0] - sx, proj[1] - sy);
+      const holdScreenRadiusPx = Math.max(edgeRx, edgeRy);
 
-      for (let p = 0; p < probes.length; p++) {
-        const lp = probes[p];
-        math3d.transformPointMat4(wt, h.modelMat, lp[0], lp[1], lp[2]);
-        math3d.projectWorldToScreen(proj, vpMat, wt[0], wt[1], wt[2], width, height);
-        if (proj[2] < -1 || proj[2] > 1) continue;
-        valid = true;
-        if (p === 0) { cx = proj[0]; cy = proj[1]; }
-        if (proj[0] < minX) minX = proj[0];
-        if (proj[0] > maxX) maxX = proj[0];
-        if (proj[1] < minY) minY = proj[1];
-        if (proj[1] > maxY) maxY = proj[1];
-      }
-      if (!valid) continue;
+      const hitRadius = Math.max(MIN_HIT_RADIUS_PX, holdScreenRadiusPx + 8);
+      const dist = Math.hypot(sx - tx, sy - ty);
 
-      const dx = Math.max(minX - sx, 0, sx - maxX);
-      const dy = Math.max(minY - sy, 0, sy - maxY);
-      const edgeDist = Math.hypot(dx, dy);
-      const centerDist = Math.hypot(sx - cx, sy - cy);
-      const marginPx = (h.role === 'foot' || h.type === 'foothold') ? 12 : 10;
-
-      if (edgeDist <= marginPx) {
-        if (edgeDist < bestEdgeDist - 0.5 || (Math.abs(edgeDist - bestEdgeDist) <= 0.5 && centerDist < bestCenterDist)) {
-          bestEdgeDist = edgeDist;
-          bestCenterDist = centerDist;
-          hitHold = h;
-        }
+      if (dist <= hitRadius && dist < bestDist) {
+        bestDist = dist;
+        hitHold = h;
       }
     }
 

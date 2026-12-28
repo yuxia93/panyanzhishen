@@ -436,7 +436,10 @@ class BoulderRenderer {
   }
 
   updateCamera(targetX, targetY, targetZ, yaw, pitch, dist) {
-    const aspect = this.width / Math.max(1, this.height);
+    const gl = this.gl;
+    const vw = (gl && gl.drawingBufferWidth) || this.width;
+    const vh = (gl && gl.drawingBufferHeight) || Math.max(1, this.height);
+    const aspect = vw / Math.max(1, vh);
     math3d.perspectiveMat4(this.projMat, (46 * Math.PI) / 180, aspect, 0.12, 26.0);
 
     const cosP = Math.cos(pitch);
