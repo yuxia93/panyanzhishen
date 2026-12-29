@@ -173,6 +173,7 @@ Page({
     pendingRoutes: [],
     completedRoutes: [],
     filteredCompletedRoutes: [],
+    imageUrlMap: {},
 
     // 收集册书本状态
     showCollectionModal: false,
@@ -207,6 +208,7 @@ Page({
     gymOptions: storage.PRESET_GYMS,
     holdColors: storage.HOLD_COLORS,
     currentGradeOptions: storage.BOULDER_GRADES,
+    currentTapeGradeMap: storage.getGymTapeGradeMap(storage.PRESET_GYMS[0]),
     addGradeIndex: 3,
     addForm: createDefaultAddForm(),
 
@@ -470,7 +472,9 @@ Page({
         social.listMyRoutes(),
         social.getStickerBoard().catch(() => null)
       ]);
-      this.applyRouteLists(routesRes.routes || []);
+      const loadedRoutes = routesRes.routes || [];
+      this.applyRouteLists(loadedRoutes);
+      this._hydrateRouteImageUrls(loadedRoutes);
       if (stickerRes && stickerRes.stickerBoard) {
         this.applyStickerBoardState(stickerRes.stickerBoard, 0);
       }
@@ -1061,13 +1065,15 @@ Page({
     }
     this._draftUploadedImages = [];
     this._selectedId = '';
+    const defForm = createDefaultAddForm();
     this.setData({
       showAddModal: true,
       selectedRoute: null,
       showCollectionModal: false,
       currentGradeOptions: storage.BOULDER_GRADES,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(defForm.gym),
       addGradeIndex: 3,
-      addForm: createDefaultAddForm()
+      addForm: defForm
     });
     this.syncSphereLoop();
   },
@@ -1094,11 +1100,19 @@ Page({
   },
 
   pickAddGym(e) {
-    this.setData({ 'addForm.gym': e.currentTarget.dataset.gym });
+    const gym = e.currentTarget.dataset.gym;
+    this.setData({
+      'addForm.gym': gym,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(gym)
+    });
   },
 
   onAddGymInput(e) {
-    this.setData({ 'addForm.gym': e.detail.value });
+    const gym = e.detail.value;
+    this.setData({
+      'addForm.gym': gym,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(gym)
+    });
   },
 
   onAddGradeChange(e) {
@@ -1106,6 +1120,19 @@ Page({
     const grade = this.data.currentGradeOptions[idx] || '';
     this.setData({
       addGradeIndex: idx,
+      'addForm.grade': grade
+    });
+  },
+
+  pickTapeGrade(e) {
+    const grade = e.currentTarget.dataset.grade;
+    if (!grade) return;
+    const idx = storage.BOULDER_GRADES.indexOf(grade);
+    if (idx < 0) return;
+    this.setData({
+      currentGradeOptions: storage.BOULDER_GRADES,
+      addGradeIndex: idx,
+      'addForm.routeType': 'boulder',
       'addForm.grade': grade
     });
   },
@@ -1131,21 +1158,30 @@ Page({
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
-      sizeType: ['compressed'],
+      sizeType: ['original'],
       sourceType: ['album', 'camera'],
       success: async (res) => {
         const files = res.tempFiles || [];
         if (files.length === 0) return;
-        wx.showLoading({ title: '压缩上传中...', mask: true });
+        wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
+          const localMapPatch = {};
           const uploaded = await Promise.all(
-            files.map((f) => cloud.uploadImage(f.tempFilePath, 'route'))
+            files.map(async (f) => {
+              const fileID = await cloud.uploadImage(f.tempFilePath, 'route');
+              if (fileID && f.tempFilePath) {
+                cloud.primeImageUrlCache(fileID, f.tempFilePath);
+                localMapPatch[fileID] = f.tempFilePath;
+              }
+              return fileID;
+            })
           );
           const valid = uploaded.filter(Boolean);
           this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
           this.setData({
-            'addForm.images': [...this.data.addForm.images, ...valid]
+            'addForm.images': [...this.data.addForm.images, ...valid],
+            imageUrlMap: { ...this.data.imageUrlMap, ...localMapPatch }
           });
         } catch (err) {
           console.error('[route-sphere] uploadImage failed:', err);
@@ -1499,6 +1535,21 @@ Page({
       wx.showToast({ title: msg, icon: 'none', duration: 2200 });
     } finally {
       this.setData({ placingSticker: false });
+    }
+  },
+
+  async _hydrateRouteImageUrls(routes) {
+    const urls = [];
+    (routes || []).forEach((r) => {
+      if (r && r.creatorAvatar) urls.push(r.creatorAvatar);
+      if (r && Array.isArray(r.images)) {
+        r.images.forEach((u) => { if (u) urls.push(u); });
+      }
+    });
+    if (urls.length === 0) return;
+    const resolvedMap = await cloud.resolveImageUrlMap(urls);
+    if (Object.keys(resolvedMap).length > 0) {
+      this.setData({ imageUrlMap: { ...this.data.imageUrlMap, ...resolvedMap } });
     }
   },
 

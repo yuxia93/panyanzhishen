@@ -25,16 +25,23 @@ Page({
     canAddCurrentGym: false,
 
     typeFilter: 'all', // 'all' | 'boulder' | 'lead'
+    gradeFilter: '', // '' 表示全部难度
+    gradeFilterIndex: 0,
+    gradeFilterValues: [''],
+    gradeFilterLabels: ['全部难度'],
     loading: true,
     routes: [],
     filteredRoutes: [],
+    imageUrlMap: {},
     joiningId: '',
 
-    // 岩馆管理员发布线路弹窗
+    // 岩馆管理员发布 / 编辑线路弹窗
     showAddModal: false,
+    editingRouteId: '',
     submittingAdd: false,
     holdColors: storage.HOLD_COLORS,
     currentGradeOptions: storage.BOULDER_GRADES,
+    currentTapeGradeMap: storage.getGymTapeGradeMap(storage.PRESET_GYMS[0]),
     addGradeIndex: 3,
     addForm: createDefaultAddForm()
   },
@@ -57,17 +64,50 @@ Page({
     wx.stopPullDownRefresh();
   },
 
-  applyFilteredRoutes(routes, typeFilter) {
+  applyFilteredRoutes(routes, typeFilter, gradeFilter) {
     const list = Array.isArray(routes) ? routes : [];
-    const f = typeFilter || this.data.typeFilter || 'all';
-    const filtered = f === 'boulder'
+    const f = typeFilter !== undefined ? typeFilter : (this.data.typeFilter || 'all');
+    const byType = f === 'boulder'
       ? list.filter((r) => r.routeType !== 'lead')
       : f === 'lead'
         ? list.filter((r) => r.routeType === 'lead')
         : list;
+
+    // 统计当前类型下各难度的线路数并按标准等级顺序排列
+    const gradeOrder = [...storage.BOULDER_GRADES, ...storage.ROUTE_GRADES];
+    const countMap = {};
+    byType.forEach((r) => {
+      const g = String((r && r.grade) || '').trim();
+      if (g) countMap[g] = (countMap[g] || 0) + 1;
+    });
+    const presentGrades = Object.keys(countMap).sort((a, b) => {
+      const ia = gradeOrder.indexOf(a);
+      const ib = gradeOrder.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b);
+    });
+
+    const gradeFilterValues = [''].concat(presentGrades);
+    const gradeFilterLabels = [`全部难度 (${byType.length})`].concat(
+      presentGrades.map((g) => `${g} (${countMap[g]})`)
+    );
+
+    const reqGrade = gradeFilter !== undefined ? gradeFilter : (this.data.gradeFilter || '');
+    const activeGrade = reqGrade && countMap[reqGrade] ? reqGrade : '';
+    const gradeFilterIndex = activeGrade ? Math.max(0, gradeFilterValues.indexOf(activeGrade)) : 0;
+    const filtered = activeGrade
+      ? byType.filter((r) => String((r && r.grade) || '').trim() === activeGrade)
+      : byType;
+
     this.setData({
       routes: list,
       typeFilter: f,
+      gradeFilter: activeGrade,
+      gradeFilterIndex,
+      gradeFilterValues,
+      gradeFilterLabels,
       filteredRoutes: filtered
     });
   },
@@ -93,6 +133,7 @@ Page({
         loading: false
       });
       this.applyFilteredRoutes(routes, this.data.typeFilter);
+      this._hydrateRouteImageUrls(routes);
     } catch (err) {
       console.warn('[gym-routes] loadGymRoutes failed:', err);
       this.setData({ loading: false });
@@ -106,14 +147,22 @@ Page({
     this.setData({
       selectedGym: gym,
       canAddCurrentGym: this.data.approvedGyms.includes(gym),
-      typeFilter: 'all'
+      typeFilter: 'all',
+      gradeFilter: '',
+      gradeFilterIndex: 0
     });
     this.loadGymRoutes();
   },
 
   setTypeFilter(e) {
     const type = e.currentTarget.dataset.type || 'all';
-    this.applyFilteredRoutes(this.data.routes, type);
+    this.applyFilteredRoutes(this.data.routes, type, this.data.gradeFilter);
+  },
+
+  onGradeFilterChange(e) {
+    const idx = Number(e.detail.value) || 0;
+    const val = (this.data.gradeFilterValues || [''])[idx] || '';
+    this.applyFilteredRoutes(this.data.routes, this.data.typeFilter, val);
   },
 
   async previewRouteImage(e) {
@@ -190,15 +239,48 @@ Page({
     });
   },
 
-  // ================= 岩馆管理员发布认证线路 =================
+  // ================= 岩馆管理员发布 / 编辑认证线路 =================
   openAddModal() {
     if (!this.data.canAddCurrentGym) return;
     this._draftUploadedImages = [];
     this.setData({
       showAddModal: true,
+      editingRouteId: '',
       currentGradeOptions: storage.BOULDER_GRADES,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(this.data.selectedGym),
       addGradeIndex: 3,
       addForm: createDefaultAddForm()
+    });
+  },
+
+  openEditModal(e) {
+    if (!this.data.canAddCurrentGym) return;
+    const id = e.currentTarget.dataset.id;
+    const target = (this.data.routes || []).find((r) => r.id === id);
+    if (!target) return;
+
+    const routeType = target.routeType === 'lead' ? 'lead' : 'boulder';
+    const options = routeType === 'lead' ? storage.ROUTE_GRADES : storage.BOULDER_GRADES;
+    const foundIdx = options.indexOf(target.grade);
+    const gradeIdx = foundIdx >= 0 ? foundIdx : 0;
+    const defaultColor = storage.HOLD_COLORS[3] || storage.HOLD_COLORS[0];
+
+    this._draftUploadedImages = [];
+    this.setData({
+      showAddModal: true,
+      editingRouteId: id,
+      currentGradeOptions: options,
+      currentTapeGradeMap: storage.getGymTapeGradeMap(this.data.selectedGym),
+      addGradeIndex: gradeIdx,
+      addForm: {
+        routeType,
+        grade: target.grade || options[gradeIdx] || '',
+        colorName: target.colorName || defaultColor.name,
+        colorHex: target.colorHex || defaultColor.hex,
+        colorBorder: target.colorBorder || defaultColor.border,
+        images: Array.isArray(target.images) ? [...target.images] : [],
+        routeDesc: target.routeDesc || ''
+      }
     });
   },
 
@@ -207,7 +289,7 @@ Page({
       cloud.deleteCloudFiles(this._draftUploadedImages);
       this._draftUploadedImages = [];
     }
-    this.setData({ showAddModal: false });
+    this.setData({ showAddModal: false, editingRouteId: '' });
   },
 
   selectAddRouteType(e) {
@@ -227,6 +309,19 @@ Page({
     const grade = this.data.currentGradeOptions[idx] || '';
     this.setData({
       addGradeIndex: idx,
+      'addForm.grade': grade
+    });
+  },
+
+  pickTapeGrade(e) {
+    const grade = e.currentTarget.dataset.grade;
+    if (!grade) return;
+    const idx = storage.BOULDER_GRADES.indexOf(grade);
+    if (idx < 0) return;
+    this.setData({
+      currentGradeOptions: storage.BOULDER_GRADES,
+      addGradeIndex: idx,
+      'addForm.routeType': 'boulder',
       'addForm.grade': grade
     });
   },
@@ -252,21 +347,30 @@ Page({
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
-      sizeType: ['compressed'],
+      sizeType: ['original'],
       sourceType: ['album', 'camera'],
       success: async (res) => {
         const files = res.tempFiles || [];
         if (files.length === 0) return;
-        wx.showLoading({ title: '压缩上传中...', mask: true });
+        wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
+          const localMapPatch = {};
           const uploaded = await Promise.all(
-            files.map((f) => cloud.uploadImage(f.tempFilePath, 'gym-route'))
+            files.map(async (f) => {
+              const fileID = await cloud.uploadImage(f.tempFilePath, 'gym-route');
+              if (fileID && f.tempFilePath) {
+                cloud.primeImageUrlCache(fileID, f.tempFilePath);
+                localMapPatch[fileID] = f.tempFilePath;
+              }
+              return fileID;
+            })
           );
           const valid = uploaded.filter(Boolean);
           this._draftUploadedImages = [...this._draftUploadedImages, ...valid];
           this.setData({
-            'addForm.images': [...this.data.addForm.images, ...valid]
+            'addForm.images': [...this.data.addForm.images, ...valid],
+            imageUrlMap: { ...this.data.imageUrlMap, ...localMapPatch }
           });
         } catch (err) {
           console.error('[gym-routes] uploadImage failed:', err);
@@ -311,12 +415,14 @@ Page({
   async submitAddGymRoute() {
     if (this.data.submittingAdd || !this.data.canAddCurrentGym) return;
     const form = this.data.addForm;
+    const editingId = this.data.editingRouteId;
+    const isEdit = Boolean(editingId);
     this.setData({ submittingAdd: true });
-    wx.showLoading({ title: '发布中...', mask: true });
+    wx.showLoading({ title: isEdit ? '保存中...' : '发布中...', mask: true });
     let ok = false;
-    let errText = '发布失败，请重试';
+    let errText = isEdit ? '保存失败，请重试' : '发布失败，请重试';
     try {
-      const res = await social.addGymRoute({
+      const payload = {
         gym: this.data.selectedGym,
         routeType: form.routeType,
         grade: form.grade,
@@ -326,28 +432,51 @@ Page({
         images: form.images,
         routeDesc: form.routeDesc,
         date: storage.formatDate()
-      });
+      };
+      const res = isEdit
+        ? await social.updateGymRoute(editingId, payload)
+        : await social.addGymRoute(payload);
       this._draftUploadedImages = [];
-      this.setData({ showAddModal: false });
+      this.setData({ showAddModal: false, editingRouteId: '' });
       if (res && res.route) {
-        const created = { ...res.route, routePoints: routePoints.calcRoutePoints(res.route) };
-        this.applyFilteredRoutes([created, ...this.data.routes], this.data.typeFilter);
+        const updated = { ...res.route, routePoints: routePoints.calcRoutePoints(res.route) };
+        if (isEdit) {
+          const next = this.data.routes.map((r) => (r.id === editingId ? updated : r));
+          this.applyFilteredRoutes(next, this.data.typeFilter);
+        } else {
+          this.applyFilteredRoutes([updated, ...this.data.routes], this.data.typeFilter);
+        }
       } else {
         await this.loadGymRoutes();
       }
       ok = true;
     } catch (err) {
-      console.error('[gym-routes] addGymRoute failed:', err);
+      console.error(`[gym-routes] ${isEdit ? 'updateGymRoute' : 'addGymRoute'} failed:`, err);
       if (err && err.message) errText = err.message;
     } finally {
       this.setData({ submittingAdd: false });
       wx.hideLoading();
     }
     wx.showToast({
-      title: ok ? '认证线路已发布' : errText,
+      title: ok ? (isEdit ? '修改已保存' : '认证线路已发布') : errText,
       icon: ok ? 'success' : 'none',
       duration: ok ? 1600 : 2600
     });
+  },
+
+  async _hydrateRouteImageUrls(routes) {
+    const urls = [];
+    (routes || []).forEach((r) => {
+      if (r && r.creatorAvatar) urls.push(r.creatorAvatar);
+      if (r && Array.isArray(r.images)) {
+        r.images.forEach((u) => { if (u) urls.push(u); });
+      }
+    });
+    if (urls.length === 0) return;
+    const resolvedMap = await cloud.resolveImageUrlMap(urls);
+    if (Object.keys(resolvedMap).length > 0) {
+      this.setData({ imageUrlMap: { ...this.data.imageUrlMap, ...resolvedMap } });
+    }
   },
 
   noop() {}

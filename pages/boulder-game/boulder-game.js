@@ -70,6 +70,8 @@ Page({
   _lastHudSyncMs: 0,
   _lastObservedStatus: 'climbing',
   _tipTimer: null,
+  _rectSyncTimer: null,
+  _dpr: 2,
 
   // 3D 相机平滑阻尼状态（支持微距观察支点细节 0.72m ~ 全景 5.2m）
   _camYaw: 0.08,
@@ -90,6 +92,7 @@ Page({
   _rayOrigin: new Float32Array(3),
   _rayDir: new Float32Array(3),
   _projBuf: new Float32Array(3),
+  _worldTmp: new Float32Array(3),
 
   // 手势跟踪
   _touchMode: 'none', // 'orbit' | 'pinch'
@@ -166,6 +169,10 @@ Page({
       clearTimeout(this._tipTimer);
       this._tipTimer = null;
     }
+    if (this._rectSyncTimer) {
+      clearTimeout(this._rectSyncTimer);
+      this._rectSyncTimer = null;
+    }
     if (this._renderer) {
       this._renderer.destroy();
       this._renderer = null;
@@ -210,9 +217,12 @@ Page({
 
         this._canvas = canvas;
         this._gl = gl;
+        this._dpr = dpr;
+        // 注意：onReady 时 iOS 页面右滑进入动画可能尚未结束，info.left 可能存在几十像素瞬态偏移，
+        // 全屏画布初始强制取 left=0, top=0，并在动画结束后二次校准真实 boundingClientRect！
         this._canvasRect = {
-          left: info.left || 0,
-          top: info.top || 0,
+          left: 0,
+          top: 0,
           width,
           height
         };
@@ -222,7 +232,34 @@ Page({
         this._renderer.setRouteEnvironment(this._routes[this.data.routeIndex]);
 
         this._startLoop();
+
+        this._rectSyncTimer = setTimeout(() => {
+          this._refreshCanvasRect();
+        }, 450);
       });
+  },
+
+  _refreshCanvasRect() {
+    if (!this._canvas || !this._renderer) return;
+    wx.createSelectorQuery()
+      .in(this)
+      .select('#boulderGlCanvas')
+      .boundingClientRect((rect) => {
+        if (!rect || !rect.width || !rect.height) return;
+        const prev = this._canvasRect;
+        this._canvasRect = {
+          left: rect.left || 0,
+          top: rect.top || 0,
+          width: rect.width,
+          height: rect.height
+        };
+        if (Math.abs(rect.width - prev.width) > 1 || Math.abs(rect.height - prev.height) > 1) {
+          this._canvas.width = Math.round(rect.width * this._dpr);
+          this._canvas.height = Math.round(rect.height * this._dpr);
+          this._renderer.resize(rect.width, rect.height, this._dpr);
+        }
+      })
+      .exec();
   },
 
   _requestFrame(cb) {
@@ -384,11 +421,23 @@ Page({
     }
   },
 
-  // ================= 3D 画布手势：单指旋转调视角、双指捏合缩放&平移、点击拾取支点与抓握点位 =================
+  // ================= 3D 画布手势：单指旋转调视角、双指捏合缩放&平移、屏幕空间最近邻拾取支点 =================
   _extractPt(touch) {
-    const rect = this._canvasRect || { left: 0, top: 0 };
-    const x = typeof touch.clientX === 'number' ? (touch.clientX - rect.left) : touch.x;
-    const y = typeof touch.clientY === 'number' ? (touch.clientY - rect.top) : touch.y;
+    const rect = this._canvasRect || { left: 0, top: 0, width: 375, height: 667 };
+    let x;
+    let y;
+    if (typeof touch.clientX === 'number' && typeof touch.clientY === 'number') {
+      x = touch.clientX - rect.left;
+      y = touch.clientY - rect.top;
+    } else {
+      x = touch.x || 0;
+      y = touch.y || 0;
+      // 防御极少数环境返回乘过 DPR 的物理像素坐标
+      if (rect.width > 0 && x > rect.width * 1.15 && this._dpr > 1) {
+        x /= this._dpr;
+        y /= this._dpr;
+      }
+    }
     return { x, y };
   },
 
@@ -448,11 +497,14 @@ Page({
       this._movedDist += Math.hypot(dx, dy);
       this._lastSinglePt = pt;
 
-      if (this._movedDist > 10 && this.data.radialMenu) {
-        this.clearSelectedHold();
+      // 10px 轻点防抖阈值：手指按压肉垫形变产生 4~10px 微滑时不旋转镜头、不吞点击事件
+      if (this._movedDist > 10) {
+        if (this.data.radialMenu) {
+          this.clearSelectedHold();
+        }
+        this._targetYaw = Math.max(-1.24, Math.min(1.24, this._targetYaw - dx * 0.0075));
+        this._targetPitch = Math.max(-0.48, Math.min(0.78, this._targetPitch + dy * 0.0068));
       }
-      this._targetYaw = Math.max(-1.24, Math.min(1.24, this._targetYaw - dx * 0.0075));
-      this._targetPitch = Math.max(-0.48, Math.min(0.78, this._targetPitch + dy * 0.0068));
     }
   },
 
@@ -472,7 +524,7 @@ Page({
 
     if (wasOrbit && this._touchStartPt) {
       const dur = Date.now() - this._touchStartPt.time;
-      if (this._movedDist < 16 && dur < 420) {
+      if (this._movedDist <= 12 && dur < 450) {
         const tapPt = (e.changedTouches && e.changedTouches[0])
           ? this._extractPt(e.changedTouches[0])
           : this._touchStartPt;
@@ -482,66 +534,49 @@ Page({
     this._touchStartPt = null;
   },
 
-  _handle3DTap(sx, sy) {
+  /**
+   * 移动端 3D 拾取最佳实践：两阶段交互 + 屏幕空间最近邻拾取 + 动态保底逻辑像素热区
+   * - 第一阶段点击画布只匹配「支点本身」（完全跳过人物肢体、力度箭头、重心环与微小子抓位圆点干扰）
+   * - 命中后在支点四周弹出大号抓位胶囊按钮供第二阶段点选
+   */
+  _handle3DTap(tx, ty) {
     if (!this._renderer || !this._physics || this._physics.status !== 'climbing') return;
     const { width, height } = this._canvasRect;
+    this._renderer.updateCamera(this._camX, this._camY, this._camZ, this._camYaw, this._camPitch, this._camDist);
     const vpMat = this._renderer.vpMat;
-    math3d.screenToRay(this._rayOrigin, this._rayDir, this._renderer.invVpMat, sx, sy, width, height);
-
     const route = this._routes[this.data.routeIndex];
     const proj = this._projBuf;
+    const wt = this._worldTmp;
 
-    // 1. 优先检测是否直接点中了【已选支点表面上的某个 3D 抓握位置靶点】（屏幕像素距离拾取）
-    if (this.data.selectedHold) {
-      const curHold = this._physics.findHold(this.data.selectedHold.id);
-      if (curHold && curHold.spots) {
-        let bestSpot = null;
-        let bestSpotPx = this._camDist < 2.2 ? 28 : 18;
-        for (let i = 0; i < curHold.spots.length; i++) {
-          const sp = curHold.spots[i];
-          math3d.projectWorldToScreen(
-            proj,
-            vpMat,
-            sp.wx + curHold.nx * 0.016,
-            sp.wy + curHold.ny * 0.016,
-            sp.wz + curHold.nz * 0.016,
-            width,
-            height
-          );
-          if (proj[2] < -1 || proj[2] > 1) continue;
-          const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
-          if (dPx < bestSpotPx) {
-            bestSpotPx = dPx;
-            bestSpot = sp;
-          }
-        }
-        if (bestSpot) {
-          this._executeSpotMove(curHold, this.data.activeLimb, bestSpot.id);
-          return;
-        }
-      }
-    }
+    // 保底最小触控半径（逻辑 CSS px）：缩小时稳稳命中脚点，又不会跨半屏误触空白区
+    const MIN_HIT_RADIUS_PX = 34;
 
-    // 2. 检测全岩壁支点：结合 3D 射线命中 + 屏幕像素自适应热区（不放大也能精准点中脚点与小支点！）
     let hitHold = null;
-    let bestScorePx = Infinity;
+    let bestDist = Infinity;
+
     for (let i = 0; i < route.holds.length; i++) {
       const h = route.holds[i];
+      // 1. 投影支点 3D 视觉中心到与 tx/ty 完全一致的逻辑像素坐标系
       math3d.projectWorldToScreen(proj, vpMat, h.hitX, h.hitY, h.hitZ, width, height);
       if (proj[2] < -1 || proj[2] > 1) continue;
+      const sx = proj[0];
+      const sy = proj[1];
 
-      const dPx = Math.hypot(sx - proj[0], sy - proj[1]);
-      // 3D 精确射线命中或落入屏幕友好热区（不放大时脚点给足 58px 超大热区，手点给足 46px）
-      const rayT = math3d.intersectRaySphere(this._rayOrigin, this._rayDir, h.hitX, h.hitY, h.hitZ, h.hitRadius);
-      const maxTapPx = (h.role === 'foot' || h.type === 'foothold') ? 58 : 46;
+      // 2. 投影支点外缘估算当前缩放下的真实屏幕半径，放大视角时热区随支点同步放大
+      math3d.transformPointMat4(wt, h.modelMat, 1.15, 0, 0.2);
+      math3d.projectWorldToScreen(proj, vpMat, wt[0], wt[1], wt[2], width, height);
+      const edgeRx = Math.hypot(proj[0] - sx, proj[1] - sy);
+      math3d.transformPointMat4(wt, h.modelMat, 0, 1.15, 0.2);
+      math3d.projectWorldToScreen(proj, vpMat, wt[0], wt[1], wt[2], width, height);
+      const edgeRy = Math.hypot(proj[0] - sx, proj[1] - sy);
+      const holdScreenRadiusPx = Math.max(edgeRx, edgeRy);
 
-      if (rayT > 0 || dPx <= maxTapPx) {
-        // 优先取离手指屏幕像素最近的支点；直接射线命中且几乎同距时略微优先
-        const score = rayT > 0 ? dPx * 0.85 : dPx;
-        if (score < bestScorePx) {
-          bestScorePx = score;
-          hitHold = h;
-        }
+      const hitRadius = Math.max(MIN_HIT_RADIUS_PX, holdScreenRadiusPx + 8);
+      const dist = Math.hypot(sx - tx, sy - ty);
+
+      if (dist <= hitRadius && dist < bestDist) {
+        bestDist = dist;
+        hitHold = h;
       }
     }
 
@@ -806,6 +841,17 @@ Page({
       hudStamina: Math.round(this._physics.stamina),
       hudStability: Math.round(this._physics.stability)
     });
+  },
+
+  kickWallAction() {
+    if (!this._physics || this._physics.status !== 'climbing') return;
+    const res = this._physics.kickWallFoot(this.data.activeLimb);
+    if (!res.executed) return;
+    this._renderUiState.activeLimb = res.limbKey;
+    this.clearSelectedHold();
+    this.setData({ activeLimb: res.limbKey });
+    audio.play('tick', true);
+    this._vibrate('light');
   },
 
   undoFromFall() {

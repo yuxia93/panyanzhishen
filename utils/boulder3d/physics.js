@@ -110,6 +110,8 @@ class BoulderPhysics {
       baseMaxForce: 1.0,
       // 实时静力学诊断输出
       inContact: true,
+      isWallSmear: false, // 脚离开岩点后悬空踢墙/旗帜脚抵墙状态
+      isWallKickAnim: false,
       currentLoad: 0.25,
       currentCapacity: 1.0,
       loadRatio: 0.25,
@@ -259,6 +261,66 @@ class BoulderPhysics {
     limb.wallNormal[2] = hold.nz;
     limb.animT = 1.0;
     limb.isFailedLunge = false;
+    limb.isWallSmear = false;
+    limb.isWallKickAnim = false;
+  }
+
+  _snapFootToWallSmear(limbKey, wx, wy, wz, nx, ny, nz, overhangDeg) {
+    const limb = this.limbs[limbKey];
+    if (!limb || limb.isHand) return;
+    limb.holdId = '';
+    limb.spotId = 'wall';
+    limb.grip = 'smear';
+    limb.holdType = 'wall';
+    limb.holdTypeLabel = '裸墙抹脚';
+    limb.holdRole = 'foot';
+    limb.overhangDeg = overhangDeg || 0;
+    limb.coneRad = 0.85;
+    limb.baseMaxForce = overhangDeg > 18 ? 0.16 : 0.34;
+    limb.targetPos[0] = wx;
+    limb.targetPos[1] = wy;
+    limb.targetPos[2] = wz;
+    limb.fromPos.set(limb.targetPos);
+    limb.currPos.set(limb.targetPos);
+    limb.pullDir[0] = 0;
+    limb.pullDir[1] = 0.88;
+    limb.pullDir[2] = 0.45;
+    limb.wallNormal[0] = nx;
+    limb.wallNormal[1] = ny;
+    limb.wallNormal[2] = nz;
+    limb.animT = 1.0;
+    limb.isFailedLunge = false;
+    limb.isWallSmear = true;
+    limb.isWallKickAnim = false;
+  }
+
+  _captureSnapshot() {
+    const pack = (l) => ({
+      holdId: l.holdId,
+      spotId: l.spotId,
+      grip: l.grip,
+      isWallSmear: Boolean(l.isWallSmear),
+      wx: l.targetPos[0],
+      wy: l.targetPos[1],
+      wz: l.targetPos[2],
+      nx: l.wallNormal[0],
+      ny: l.wallNormal[1],
+      nz: l.wallNormal[2],
+      overhangDeg: l.overhangDeg || 0
+    });
+    return {
+      cogX: this.cogInputX,
+      cogY: this.cogInputY,
+      stamina: this.stamina,
+      maxRec: this.maxRecoverableStamina,
+      moveCount: this.moveCount,
+      limbs: {
+        LH: pack(this.limbs.LH),
+        RH: pack(this.limbs.RH),
+        LF: pack(this.limbs.LF),
+        RF: pack(this.limbs.RF)
+      }
+    };
   }
 
   getLimbRootJoint(limbKey) {
@@ -321,19 +383,7 @@ class BoulderPhysics {
     }
 
     // 情况 B：物理可触及 -> 保存撤回快照并立刻执行动作！
-    this.history.push({
-      cogX: this.cogInputX,
-      cogY: this.cogInputY,
-      stamina: this.stamina,
-      maxRec: this.maxRecoverableStamina,
-      moveCount: this.moveCount,
-      limbs: {
-        LH: { holdId: this.limbs.LH.holdId, spotId: this.limbs.LH.spotId, grip: this.limbs.LH.grip },
-        RH: { holdId: this.limbs.RH.holdId, spotId: this.limbs.RH.spotId, grip: this.limbs.RH.grip },
-        LF: { holdId: this.limbs.LF.holdId, spotId: this.limbs.LF.spotId, grip: this.limbs.LF.grip },
-        RF: { holdId: this.limbs.RF.holdId, spotId: this.limbs.RF.spotId, grip: this.limbs.RF.grip }
-      }
-    });
+    this.history.push(this._captureSnapshot());
     if (this.history.length > 24) this.history.shift();
 
     // 自动采用该支点此抓握位置的最佳手型/脚法
@@ -372,6 +422,8 @@ class BoulderPhysics {
     limb.wallNormal[1] = hold.ny;
     limb.wallNormal[2] = hold.nz;
     limb.isFailedLunge = false;
+    limb.isWallSmear = false;
+    limb.isWallKickAnim = false;
     limb.animT = 0.0;
     limb.animDur = isDyno ? 0.30 : 0.24;
 
@@ -394,6 +446,83 @@ class BoulderPhysics {
     return { executed: true, outcome: isDyno ? 'dyno' : 'static', msg: '' };
   }
 
+  /**
+   * 悬空踢墙 / 旗帜脚抵墙动作 (Flag / Wall Kick Smear)：
+   * 让指定脚离开原岩点，向后摆腿蓄力后悬空踢抵在空白 3D 岩壁表面：
+   * - 摆腿空中过程受力为 0kg；
+   * - 踢抵岩壁后提供真实轻度橡胶抹墙摩擦与防开门侧向抗旋转稳定，同时不再受原脚点位置牵制！
+   */
+  kickWallFoot(limbKey) {
+    if (this.status !== 'climbing' || !this.route) {
+      return { executed: false, limbKey: 'LF' };
+    }
+    // 若当前选中的是手，自动挑选位置较低或当前未在岩点上的那只脚
+    let footKey = (limbKey === 'LF' || limbKey === 'RF') ? limbKey : '';
+    if (!footKey) {
+      footKey = this.limbs.LF.currPos[1] <= this.limbs.RF.currPos[1] ? 'LF' : 'RF';
+    }
+    const limb = this.limbs[footKey];
+    const otherFoot = this.limbs[footKey === 'LF' ? 'RF' : 'LF'];
+
+    this.history.push(this._captureSnapshot());
+    if (this.history.length > 24) this.history.shift();
+
+    const pelvis = this.pose.pelvis;
+    const maxHandY = Math.max(this.limbs.LH.targetPos[1], this.limbs.RH.targetPos[1]);
+    const sideDir = footKey === 'LF' ? -1 : 1;
+
+    // 旗帜脚自然落点：向对应外侧展腿踢抵岩壁（若另一只脚也在同侧附近，则略微再往外展形成更稳对拉防开门）
+    let spread = 0.38;
+    if (otherFoot.inContact && Math.sign(otherFoot.currPos[0] - pelvis[0]) === sideDir) {
+      spread = 0.46;
+    }
+    const targetX = Math.max(-1.68, Math.min(1.68, pelvis[0] + sideDir * spread));
+    const targetY = Math.max(0.28, Math.min(maxHandY - 0.30, pelvis[1] - 0.48));
+
+    const surf = typeof this.route.sampleWall === 'function'
+      ? this.route.sampleWall(targetX, targetY)
+      : { x: targetX, y: targetY, z: this._getWallZAt(targetY), nx: 0, ny: 0, nz: 1, overhangDeg: 0 };
+
+    const surfOffset = 0.028;
+    limb.fromPos.set(limb.currPos);
+    limb.holdId = '';
+    limb.spotId = 'wall';
+    limb.grip = 'smear';
+    limb.holdType = 'wall';
+    limb.holdTypeLabel = '裸墙踢抵';
+    limb.holdRole = 'foot';
+    limb.overhangDeg = surf.overhangDeg || 0;
+    limb.coneRad = 0.85;
+    // 裸墙抹脚橡胶摩擦极限远低于真实脚点（直壁约 0.34 BW，大仰角极低约 0.16 BW）
+    limb.baseMaxForce = surf.overhangDeg > 18 ? 0.16 : 0.34;
+
+    limb.targetPos[0] = surf.x + surf.nx * surfOffset;
+    limb.targetPos[1] = surf.y + surf.ny * surfOffset;
+    limb.targetPos[2] = surf.z + surf.nz * surfOffset;
+    limb.pullDir[0] = -sideDir * 0.28;
+    limb.pullDir[1] = 0.86;
+    limb.pullDir[2] = 0.42;
+    limb.wallNormal[0] = surf.nx;
+    limb.wallNormal[1] = surf.ny;
+    limb.wallNormal[2] = surf.nz;
+
+    limb.isFailedLunge = false;
+    limb.isWallSmear = true;
+    limb.isWallKickAnim = true;
+    limb.animT = 0.0;
+    limb.animDur = 0.30;
+
+    this.hasStartedMove = true;
+    this.moveCount += 1;
+
+    if (this.mode === 'real') {
+      this.stamina = Math.max(0, this.stamina - 1.2);
+      this.dynamicShockBW = Math.min(0.42, this.dynamicShockBW + 0.06);
+    }
+
+    return { executed: true, limbKey: footKey };
+  }
+
   undoLastMove() {
     if (this.history.length === 0) return false;
     const snap = this.history.pop();
@@ -414,7 +543,11 @@ class BoulderPhysics {
     for (let i = 0; i < LIMB_KEYS.length; i++) {
       const k = LIMB_KEYS[i];
       const s = snap.limbs[k];
-      this._snapLimbTo(k, s.holdId, s.spotId, s.grip);
+      if (s.isWallSmear) {
+        this._snapFootToWallSmear(k, s.wx, s.wy, s.wz, s.nx, s.ny, s.nz, s.overhangDeg);
+      } else {
+        this._snapLimbTo(k, s.holdId, s.spotId, s.grip);
+      }
     }
     this.updatePose(0.016);
     this._solveStaticsAndStamina(0);
@@ -447,6 +580,18 @@ class BoulderPhysics {
           limb.currPos[2] = limb.fromPos[2] + (limb.lungeApex[2] - limb.fromPos[2]) * k + 0.08 * k;
           if (t >= 1.0) {
             limb.isFailedLunge = false;
+            limb.currPos.set(limb.targetPos);
+          }
+        } else if (limb.isWallKickAnim) {
+          // 悬空踢墙动画：先向墙外摆腿悬空抬起，再利落踢抵到空白岩壁上
+          const ease = 1 - Math.pow(1 - t, 3);
+          const kickArc = Math.sin(t * Math.PI) * 0.24;
+          const kickUp = Math.sin(t * Math.PI) * 0.08;
+          limb.currPos[0] = limb.fromPos[0] + (limb.targetPos[0] - limb.fromPos[0]) * ease + limb.wallNormal[0] * kickArc;
+          limb.currPos[1] = limb.fromPos[1] + (limb.targetPos[1] - limb.fromPos[1]) * ease + kickUp;
+          limb.currPos[2] = limb.fromPos[2] + (limb.targetPos[2] - limb.fromPos[2]) * ease + limb.wallNormal[2] * kickArc;
+          if (t >= 1.0) {
+            limb.isWallKickAnim = false;
             limb.currPos.set(limb.targetPos);
           }
         } else {
@@ -782,10 +927,18 @@ class BoulderPhysics {
       const footBalanceOffset = Math.abs(pelvis[0] - footRefX);
       let footShare = 0.64 - avgOverhang * 0.0082 + (hasHook ? 0.11 : 0) - Math.min(0.24, footBalanceOffset * 0.34);
       if (footCount === 1) {
-        // 单脚踩点（另一脚踩空/旗帜脚 Flag）：单脚依然能承重，但支撑面收窄略降比例
+        // 单脚踩点（另一脚踩空）：单脚依然能承重，但支撑面收窄略降比例
         footShare *= 0.78;
       }
-      footShare = Math.max(0.22, Math.min(0.74, footShare));
+      // 若踩在空白岩壁上的踢墙抹脚（非真实脚点），竖向摩擦承重远低于实体脚点
+      const onlyWallSmear = (lfAttached ? lf.isWallSmear : true) && (rfAttached ? rf.isWallSmear : true);
+      if (onlyWallSmear) {
+        footShare = Math.min(footShare, 0.22);
+      } else if ((lfAttached && lf.isWallSmear) || (rfAttached && rf.isWallSmear)) {
+        // 一只脚踩实体脚点 + 另一只脚旗帜脚踢墙：主要重量落在实体脚点，踢墙脚分担轻度抵墙摩擦
+        footShare *= 0.88;
+      }
+      footShare = Math.max(0.14, Math.min(0.74, footShare));
       totalFootLoad = totalBW * footShare;
       totalHandLoad = totalBW * (1.0 - footShare);
     }
@@ -809,7 +962,9 @@ class BoulderPhysics {
         supportMaxX = Math.max(supportMaxX, rf.currPos[0]);
       }
       const outOfBox = Math.max(0, supportMinX - pelvis[0], pelvis[0] - supportMaxX);
-      const barnDoorLoad = outOfBox * 0.95;
+      // 旗帜脚踢抵岩壁时有效抵消开门旋转扭矩（防开门核心技巧）
+      const hasWallFlag = (lfAttached && lf.isWallSmear) || (rfAttached && rf.isWallSmear);
+      const barnDoorLoad = outOfBox * (hasWallFlag ? 0.32 : 0.95);
 
       const crowdPenalty = (lh.holdId === rh.holdId && lh.spotId === rh.spotId) ? 1.12 : 1.0;
 
@@ -831,12 +986,20 @@ class BoulderPhysics {
       rh.currentLoad = 0;
     }
 
-    // 双脚负载（仅对 inContact === true 的脚分配负载，离点脚严格为 0！）
+    // 双脚负载（仅对 inContact === true 的脚分配负载，离点脚严格为 0；裸墙踢墙脚仅承担轻度抹墙摩擦！）
     if (lfAttached && rfAttached) {
-      const footMidX = (lf.currPos[0] + rf.currPos[0]) * 0.5;
-      const footBiasR = Math.max(0.2, Math.min(0.8, 0.5 + (pelvis[0] - footMidX) * 0.9));
-      lf.currentLoad = totalFootLoad * (1 - footBiasR);
-      rf.currentLoad = totalFootLoad * footBiasR;
+      if (lf.isWallSmear && !rf.isWallSmear) {
+        lf.currentLoad = Math.min(totalFootLoad * 0.24, lf.currentCapacity * 0.72);
+        rf.currentLoad = Math.max(0, totalFootLoad - lf.currentLoad);
+      } else if (rf.isWallSmear && !lf.isWallSmear) {
+        rf.currentLoad = Math.min(totalFootLoad * 0.24, rf.currentCapacity * 0.72);
+        lf.currentLoad = Math.max(0, totalFootLoad - rf.currentLoad);
+      } else {
+        const footMidX = (lf.currPos[0] + rf.currPos[0]) * 0.5;
+        const footBiasR = Math.max(0.2, Math.min(0.8, 0.5 + (pelvis[0] - footMidX) * 0.9));
+        lf.currentLoad = totalFootLoad * (1 - footBiasR);
+        rf.currentLoad = totalFootLoad * footBiasR;
+      }
     } else if (lfAttached) {
       lf.currentLoad = totalFootLoad;
       rf.currentLoad = 0;

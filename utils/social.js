@@ -49,6 +49,7 @@ module.exports = {
   reviewGymAdminApplication: (appId, decision) => callSocial('reviewGymAdminApplication', { appId, decision }),
   listGymRoutes: (gym) => callSocial('listGymRoutes', { gym }),
   addGymRoute: (route) => callSocial('addGymRoute', { route }),
+  updateGymRoute: (gymRouteId, route) => callSocial('updateGymRoute', { gymRouteId, route }),
   removeGymRoute: (gymRouteId) => callSocial('removeGymRoute', { gymRouteId }),
   joinGymRouteToSphere: (gymRouteId) => callSocial('joinGymRouteToSphere', { gymRouteId }),
   checkText: (content, scene = 2) => callSocial('checkText', { content, scene })

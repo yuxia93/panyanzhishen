@@ -19,34 +19,48 @@
 
   <!-- 筛选 + 岩馆管理员发布入口 -->
   <view class="toolbar-row">
-    <view class="type-filters">
-      <view
-        class="filter-pill {{typeFilter === 'all' ? 'filter-pill-active' : ''}}"
-        data-type="all"
-        bindtap="setTypeFilter"
-      >全部</view>
-      <view
-        class="filter-pill {{typeFilter === 'boulder' ? 'filter-pill-active' : ''}}"
-        data-type="boulder"
-        bindtap="setTypeFilter"
-      >抱石</view>
-      <view
-        class="filter-pill {{typeFilter === 'lead' ? 'filter-pill-active' : ''}}"
-        data-type="lead"
-        bindtap="setTypeFilter"
-      >难度</view>
+    <view class="toolbar-filters">
+      <view class="type-filters">
+        <view
+          class="filter-pill {{typeFilter === 'all' ? 'filter-pill-active' : ''}}"
+          data-type="all"
+          bindtap="setTypeFilter"
+        >全部</view>
+        <view
+          class="filter-pill {{typeFilter === 'boulder' ? 'filter-pill-active' : ''}}"
+          data-type="boulder"
+          bindtap="setTypeFilter"
+        >抱石</view>
+        <view
+          class="filter-pill {{typeFilter === 'lead' ? 'filter-pill-active' : ''}}"
+          data-type="lead"
+          bindtap="setTypeFilter"
+        >难度</view>
+      </view>
+
+      <picker
+        mode="selector"
+        range="{{gradeFilterLabels}}"
+        value="{{gradeFilterIndex}}"
+        bindchange="onGradeFilterChange"
+      >
+        <view class="grade-filter-pill {{gradeFilter ? 'grade-filter-pill-active' : ''}}">
+          <text class="grade-filter-txt">{{gradeFilter || '全部难度'}}</text>
+          <text class="grade-filter-arrow">▾</text>
+        </view>
+      </picker>
     </view>
 
     <view wx:if="{{canAddCurrentGym}}" class="admin-add-btn" bindtap="openAddModal">
-      + 发布认证线路
+      + 发布线路
     </view>
-    <text wx:else class="route-total-hint">{{filteredRoutes.length}} 条认证线路</text>
+    <text wx:else class="route-total-hint">{{filteredRoutes.length}} 条</text>
   </view>
 
   <!-- 管理员身份提示条 -->
   <view wx:if="{{canAddCurrentGym}}" class="admin-banner">
     <text class="admin-banner-tag">✦ 岩馆管理员</text>
-    <text class="admin-banner-txt">你拥有「{{selectedGym}}」认证线路发布与下架权限</text>
+    <text class="admin-banner-txt">你拥有「{{selectedGym}}」认证线路发布、编辑与下架权限</text>
   </view>
 
   <!-- 认证线路列表 -->
@@ -80,7 +94,8 @@
           wx:for-item="imgUrl"
           wx:key="*this"
           class="rc-img"
-          src="{{imgUrl}}"
+          src="{{imageUrlMap[imgUrl] || imgUrl}}"
+          lazy-load="true"
           mode="aspectFill"
           data-urls="{{item.images}}"
           data-current="{{imgUrl}}"
@@ -95,11 +110,17 @@
 
       <view class="rc-foot">
         <view class="rc-creator">
-          <image class="rc-creator-avatar" src="{{item.creatorAvatar}}" mode="aspectFill" />
+          <image class="rc-creator-avatar" src="{{imageUrlMap[item.creatorAvatar] || item.creatorAvatar}}" lazy-load="true" mode="aspectFill" />
           <text class="rc-creator-txt">{{item.creatorNickname}} · {{item.date}}</text>
         </view>
 
         <view class="rc-actions">
+          <text
+            wx:if="{{canAddCurrentGym}}"
+            class="rc-edit-link"
+            data-id="{{item.id}}"
+            bindtap="openEditModal"
+          >编辑</text>
           <text
             wx:if="{{canAddCurrentGym}}"
             class="rc-remove-link"
@@ -119,18 +140,21 @@
     </view>
   </view>
 
-  <!-- 岩馆管理员：发布认证线路弹窗 -->
+  <!-- 岩馆管理员：发布 / 编辑认证线路弹窗 -->
   <view wx:if="{{showAddModal}}" class="modal-mask" bindtap="closeAddModal" catchtouchmove="noop">
     <view class="sheet-card" catchtap="noop">
       <view class="sheet-head">
         <view class="sheet-title-wrap">
-          <text class="sheet-title">发布认证线路</text>
+          <text class="sheet-title">{{editingRouteId ? '编辑认证线路' : '发布认证线路'}}</text>
           <text class="cert-badge">✦ {{selectedGym}}</text>
         </view>
         <view class="modal-close-btn" bindtap="closeAddModal">× 关闭</view>
       </view>
 
       <scroll-view scroll-y="true" class="sheet-scroll">
+        <view wx:if="{{editingRouteId}}" class="edit-sync-tip">
+          修改照片、颜色和说明会同步给所有已加入的攀友；修改难度或类型仅同步给未完成该线路的攀友，不影响已完成战绩与积分。
+        </view>
         <view class="form-group">
           <text class="form-lbl">线路类型</text>
           <view class="type-segment">
@@ -160,6 +184,18 @@
               <text class="form-picker-arrow">▾</text>
             </view>
           </picker>
+          <view wx:if="{{addForm.routeType !== 'lead' && currentTapeGradeMap.length > 0}}" class="tape-quick-row">
+            <view
+              wx:for="{{currentTapeGradeMap}}"
+              wx:key="tapeColor"
+              class="tape-quick-pill {{addForm.grade === item.grade ? 'tape-quick-pill-active' : ''}}"
+              data-grade="{{item.grade}}"
+              bindtap="pickTapeGrade"
+            >
+              <view class="tape-quick-dot" style="background-color: {{item.hex}}; border-color: {{item.border}};"></view>
+              <text>{{item.label}} {{item.grade}}</text>
+            </view>
+          </view>
         </view>
 
         <view class="form-group">
@@ -180,7 +216,7 @@
           <text class="form-lbl">线路照片（选填，最多 3 张）</text>
           <view class="add-img-grid">
             <view wx:for="{{addForm.images}}" wx:key="*this" class="add-img-wrap">
-              <image class="add-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
+              <image class="add-img" src="{{imageUrlMap[item] || item}}" mode="aspectFill" data-url="{{item}}" bindtap="previewAddImage" />
               <view class="add-img-del" data-idx="{{index}}" bindtap="removeAddImage">×</view>
             </view>
             <view wx:if="{{addForm.images.length < 3}}" class="add-img-btn" bindtap="chooseAddImages">
@@ -205,7 +241,7 @@
       <view class="sheet-footer">
         <button class="btn-secondary sheet-btn-sm" bindtap="closeAddModal">取消</button>
         <button class="btn-primary sheet-btn-lg" bindtap="submitAddGymRoute" disabled="{{submittingAdd}}">
-          {{submittingAdd ? '发布中...' : '发布到岩馆线库'}}
+          {{submittingAdd ? (editingRouteId ? '保存中...' : '发布中...') : (editingRouteId ? '保存修改' : '发布到岩馆线库')}}
         </button>
       </view>
     </view>

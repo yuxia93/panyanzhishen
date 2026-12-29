@@ -60,6 +60,7 @@ Page({
     dayPlans: [],
     dayLogs: [],
     dayHangTests: [],
+    imageUrlMap: {},
     gymOptions: storage.PRESET_GYMS,
 
     showPlanForm: false,
@@ -255,11 +256,27 @@ Page({
 
   loadSelectedDay() {
     const ds = this.data.selectedDate;
+    const dayLogs = storage.getLogsByDate(ds);
     this.setData({
       dayPlans: storage.getPlansByDate(ds),
-      dayLogs: storage.getLogsByDate(ds),
+      dayLogs,
       dayHangTests: storage.getHangTestsByDate(ds)
     });
+    this._hydrateLogImageUrls(dayLogs);
+  },
+
+  async _hydrateLogImageUrls(logs) {
+    const urls = [];
+    (logs || []).forEach((log) => {
+      if (log && Array.isArray(log.images)) {
+        log.images.forEach((u) => { if (u) urls.push(u); });
+      }
+    });
+    if (urls.length === 0) return;
+    const resolvedMap = await cloud.resolveImageUrlMap(urls);
+    if (Object.keys(resolvedMap).length > 0) {
+      this.setData({ imageUrlMap: { ...this.data.imageUrlMap, ...resolvedMap } });
+    }
   },
 
   deleteDayHangTest(e) {
@@ -677,21 +694,30 @@ Page({
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
-      sizeType: ['compressed'],
+      sizeType: ['original'],
       sourceType: ['album', 'camera'],
       success: async (res) => {
         const files = res.tempFiles || [];
         if (files.length === 0) return;
-        wx.showLoading({ title: '压缩上传中...', mask: true });
+        wx.showLoading({ title: '上传中...', mask: true });
         let errText = '';
         try {
+          const localMapPatch = {};
           const uploaded = await Promise.all(
-            files.map((f) => cloud.uploadImage(f.tempFilePath, 'calendar'))
+            files.map(async (f) => {
+              const fileID = await cloud.uploadImage(f.tempFilePath, 'calendar');
+              if (fileID && f.tempFilePath) {
+                cloud.primeImageUrlCache(fileID, f.tempFilePath);
+                localMapPatch[fileID] = f.tempFilePath;
+              }
+              return fileID;
+            })
           );
           const validUrls = uploaded.filter(Boolean);
           this.setData({
             'logForm.images': [...this.data.logForm.images, ...validUrls],
-            draftNewUploadedImages: [...this.data.draftNewUploadedImages, ...validUrls]
+            draftNewUploadedImages: [...this.data.draftNewUploadedImages, ...validUrls],
+            imageUrlMap: { ...this.data.imageUrlMap, ...localMapPatch }
           });
         } catch (err) {
           console.error('[calendar] uploadImage failed:', err);
